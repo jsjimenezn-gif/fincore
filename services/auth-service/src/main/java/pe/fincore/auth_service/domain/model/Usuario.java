@@ -41,8 +41,12 @@ public class Usuario {
         if (roles == null || roles.isEmpty()) {
             throw new IllegalArgumentException("El usuario debe tener al menos un rol");
         }
-        String usernameNormalizado = username.trim().toLowerCase(Locale.ROOT);
+        String usernameNormalizado = normalizarUsername(username);
         return new Usuario(UUID.randomUUID(), usernameNormalizado, passwordHash, Set.copyOf(roles), customerId);
+    }
+
+    public static String normalizarUsername(String username) {
+        return username.trim().toLowerCase(Locale.ROOT);
     }
 
     public boolean estaBloqueado(Instant ahora) {
