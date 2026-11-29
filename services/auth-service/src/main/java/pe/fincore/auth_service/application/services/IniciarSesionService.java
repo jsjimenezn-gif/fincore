@@ -6,6 +6,7 @@ import pe.fincore.auth_service.application.usecases.IniciarSesionUseCase;
 import pe.fincore.auth_service.domain.model.EstadoUsuario;
 import pe.fincore.auth_service.domain.model.TokenAcceso;
 import pe.fincore.auth_service.domain.model.Usuario;
+import pe.fincore.auth_service.domain.ports.ConflictoDeConcurrenciaException;
 import pe.fincore.auth_service.domain.ports.EmisorToken;
 import pe.fincore.auth_service.domain.ports.PasswordHasher;
 import pe.fincore.auth_service.domain.ports.Reloj;
@@ -14,6 +15,8 @@ import pe.fincore.auth_service.domain.ports.UsuarioRepository;
 import java.time.Instant;
 
 public class IniciarSesionService implements IniciarSesionUseCase {
+
+    static final int MAX_INTENTOS_POR_CONFLICTO = 3;
 
     private final UsuarioRepository usuarios;
     private final PasswordHasher hasher;
@@ -30,6 +33,19 @@ public class IniciarSesionService implements IniciarSesionUseCase {
 
     @Override
     public TokenAcceso ejecutar(Comando comando) {
+        for (int intento = 1; ; intento++) {
+            try {
+                return iniciarSesion(comando);
+            } catch (ConflictoDeConcurrenciaException e) {
+                // Otra petición modificó al usuario a la vez: se vuelve a leer y se reintenta.
+                if (intento >= MAX_INTENTOS_POR_CONFLICTO) {
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private TokenAcceso iniciarSesion(Comando comando) {
         if (comando.username() == null || comando.password() == null) {
             throw new CredencialesInvalidasException();
         }

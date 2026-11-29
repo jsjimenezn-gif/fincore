@@ -8,6 +8,7 @@ import pe.fincore.auth_service.application.usecases.IniciarSesionUseCase.Comando
 import pe.fincore.auth_service.domain.model.Rol;
 import pe.fincore.auth_service.domain.model.TokenAcceso;
 import pe.fincore.auth_service.domain.model.Usuario;
+import pe.fincore.auth_service.domain.ports.ConflictoDeConcurrenciaException;
 import pe.fincore.auth_service.domain.ports.EmisorToken;
 import pe.fincore.auth_service.domain.ports.PasswordHasher;
 import pe.fincore.auth_service.domain.ports.Reloj;
@@ -20,9 +21,11 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -132,5 +135,27 @@ class IniciarSesionServiceTest {
         servicio.ejecutar(new Comando("jperez", "clave-correcta"));
 
         assertEquals(0, usuario.intentosFallidos());
+    }
+
+    @Test
+    void reintentaCuandoHayConflictoDeConcurrenciaAlGuardar() {
+        when(hasher.coincide("mala", "hash-guardado")).thenReturn(false);
+        doThrow(new ConflictoDeConcurrenciaException()).doNothing().when(repositorio).guardar(any());
+
+        assertThrows(CredencialesInvalidasException.class,
+                () -> servicio.ejecutar(new Comando("jperez", "mala")));
+
+        verify(repositorio, times(2)).guardar(usuario);
+    }
+
+    @Test
+    void despuesDeTresConflictosSeguidosPropagaElConflicto() {
+        when(hasher.coincide("mala", "hash-guardado")).thenReturn(false);
+        doThrow(new ConflictoDeConcurrenciaException()).when(repositorio).guardar(any());
+
+        assertThrows(ConflictoDeConcurrenciaException.class,
+                () -> servicio.ejecutar(new Comando("jperez", "mala")));
+
+        verify(repositorio, times(3)).guardar(usuario);
     }
 }

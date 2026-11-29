@@ -19,6 +19,8 @@ public class Usuario {
     private EstadoUsuario estado;
     private int intentosFallidos;
     private Instant bloqueadoHasta;
+    // Versión de concurrencia: la asigna la persistencia; el dominio solo la transporta.
+    private Long version;
 
     private Usuario(UUID id, String username, String passwordHash, Set<Rol> roles, UUID customerId) {
         this.id = id;
@@ -29,9 +31,43 @@ public class Usuario {
         this.estado = EstadoUsuario.ACTIVO;
         this.intentosFallidos = 0;
         this.bloqueadoHasta = null;
+        this.version = null;
     }
 
+    /** Crea un usuario NUEVO: genera su ID, queda activo y sin intentos fallidos. */
     public static Usuario crear(String username, String passwordHash, Set<Rol> roles, UUID customerId) {
+        validar(username, passwordHash, roles);
+        return new Usuario(UUID.randomUUID(), normalizarUsername(username), passwordHash,
+                Set.copyOf(roles), customerId);
+    }
+
+    /** Reconstruye un usuario que YA existía (por ejemplo, leído de la base de datos). */
+    public static Usuario reconstituir(UUID id, String username, String passwordHash, Set<Rol> roles,
+                                       UUID customerId, EstadoUsuario estado, int intentosFallidos,
+                                       Instant bloqueadoHasta, Long version) {
+        if (id == null) {
+            throw new IllegalArgumentException("El id es obligatorio");
+        }
+        if (estado == null) {
+            throw new IllegalArgumentException("El estado es obligatorio");
+        }
+        if (intentosFallidos < 0) {
+            throw new IllegalArgumentException("Los intentos fallidos no pueden ser negativos");
+        }
+        validar(username, passwordHash, roles);
+        Usuario usuario = new Usuario(id, username, passwordHash, Set.copyOf(roles), customerId);
+        usuario.estado = estado;
+        usuario.intentosFallidos = intentosFallidos;
+        usuario.bloqueadoHasta = bloqueadoHasta;
+        usuario.version = version;
+        return usuario;
+    }
+
+    public static String normalizarUsername(String username) {
+        return username.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static void validar(String username, String passwordHash, Set<Rol> roles) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("El username es obligatorio");
         }
@@ -41,12 +77,6 @@ public class Usuario {
         if (roles == null || roles.isEmpty()) {
             throw new IllegalArgumentException("El usuario debe tener al menos un rol");
         }
-        String usernameNormalizado = normalizarUsername(username);
-        return new Usuario(UUID.randomUUID(), usernameNormalizado, passwordHash, Set.copyOf(roles), customerId);
-    }
-
-    public static String normalizarUsername(String username) {
-        return username.trim().toLowerCase(Locale.ROOT);
     }
 
     public boolean estaBloqueado(Instant ahora) {
@@ -75,6 +105,10 @@ public class Usuario {
 
     public void desactivar() {
         estado = EstadoUsuario.INACTIVO;
+    }
+
+    public void asignarVersion(Long version) {
+        this.version = version;
     }
 
     public UUID id() {
@@ -107,5 +141,9 @@ public class Usuario {
 
     public Instant bloqueadoHasta() {
         return bloqueadoHasta;
+    }
+
+    public Long version() {
+        return version;
     }
 }
