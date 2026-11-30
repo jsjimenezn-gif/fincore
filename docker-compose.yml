@@ -16,5 +16,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # SonarQube: análisis de calidad. NO arranca con «docker compose up»; solo con: docker compose --profile calidad up -d sonarqube
+  sonarqube:
+    image: sonarqube:community
+    container_name: fincore-sonarqube
+    profiles: ["calidad"]
+    environment:
+      # Solo desarrollo: evita que falle el arranque si Docker no tiene configurada la memoria virtual que pide Elasticsearch.
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "9000:9000"
+    volumes:
+      - fincore-sonar-data:/opt/sonarqube/data
+      - fincore-sonar-extensions:/opt/sonarqube/extensions
+      - fincore-sonar-logs:/opt/sonarqube/logs
+
 volumes:
   fincore-pgdata:
+  fincore-sonar-data:
+  fincore-sonar-extensions:
+  fincore-sonar-logs:

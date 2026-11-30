@@ -8,3 +8,6 @@ error-*.txt
 
 # Registros de los servicios
 logs/
+
+# Token de SonarQube (secreto)
+.sonar-token

@@ -1,0 +1,73 @@
+name: CI
+
+# Se ejecuta cada vez que se sube código a main o se abre un Pull Request hacia main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Si llega un cambio nuevo a la misma rama, se cancela la ejecución anterior (ahorra tiempo).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.servicio }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio:
+          - discovery-service
+          - auth-service
+          - customer-service
+          - account-service
+          - transaction-service
+          - audit-service
+          - notification-service
+          - interbank-service
+          - api-gateway
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+    defaults:
+      run:
+        working-directory: services/${{ matrix.servicio }}
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      # Compila, corre TODAS las pruebas (con PostgreSQL real vía Testcontainers) y exige la cobertura mínima.
+      - name: Compilar, probar y medir cobertura
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+      # Solo si el repositorio tiene configurados los secretos SONAR_TOKEN y SONAR_HOST_URL.
+      - name: Análisis de calidad con SonarQube (opcional)
+        if: ${{ env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != '' }}
+        run: ./mvnw -B -ntp sonar:sonar -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+
+      - name: Guardar los informes de pruebas y cobertura
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes-${{ matrix.servicio }}
+          path: |
+            services/${{ matrix.servicio }}/target/surefire-reports
+            services/${{ matrix.servicio }}/target/site/jacoco
+          if-no-files-found: ignore
+          retention-days: 14
