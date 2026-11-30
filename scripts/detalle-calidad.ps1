@@ -4,6 +4,9 @@ param(
     [string[]]$Servicios = @("discovery-service", "auth-service", "customer-service", "account-service",
                              "transaction-service", "audit-service", "notification-service", "interbank-service", "api-gateway")
 )
+# Con "-File", una lista separada por comas llega como UN solo texto: aqui se separa en servicios.
+$Servicios = @($Servicios | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+
 $raiz = Split-Path -Parent $PSScriptRoot
 $sonar = "http://localhost:9000"
 New-Item -ItemType Directory -Force -Path "$raiz\logs" | Out-Null

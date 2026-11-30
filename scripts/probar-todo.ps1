@@ -8,6 +8,9 @@ param(
     [string]$Fase = "verify"
 )
 
+# Con "-File", una lista separada por comas llega como UN solo texto: aqui se separa en servicios.
+$Servicios = @($Servicios | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+
 $raiz = Split-Path -Parent $PSScriptRoot
 New-Item -ItemType Directory -Force -Path "$raiz\logs" | Out-Null
 $resultados = @()
