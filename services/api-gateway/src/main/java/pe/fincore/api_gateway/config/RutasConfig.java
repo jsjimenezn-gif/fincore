@@ -22,6 +22,8 @@ public class RutasConfig {
     static final String SERVICIO_CLIENTES = "customer-service";
     static final String SERVICIO_CUENTAS = "account-service";
     static final String SERVICIO_DINERO = "transaction-service";
+    static final String SERVICIO_AUDITORIA = "audit-service";
+    static final String SERVICIO_NOTIFICACIONES = "notification-service";
 
     /** Solo el login de auth-service se expone hacia afuera; el resto de sus rutas es interno. */
     @Bean
@@ -57,6 +59,23 @@ public class RutasConfig {
         return route("dinero")
                 .route(dinero, http())
                 .filter(lb(SERVICIO_DINERO))
+                .build();
+    }
+
+    /** Solo la consulta de auditoría sale hacia afuera; el punto /eventos es interno y no se expone. */
+    @Bean
+    RouterFunction<ServerResponse> rutaAuditoria() {
+        return route("auditoria")
+                .route(RequestPredicates.path("/auditoria").or(RequestPredicates.path("/auditoria/**")), http())
+                .filter(lb(SERVICIO_AUDITORIA))
+                .build();
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> rutaNotificaciones() {
+        return route("notificaciones")
+                .route(RequestPredicates.path("/notificaciones").or(RequestPredicates.path("/notificaciones/**")), http())
+                .filter(lb(SERVICIO_NOTIFICACIONES))
                 .build();
     }
 }

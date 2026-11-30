@@ -9,6 +9,7 @@ import pe.fincore.transaction_service.domain.ports.EjecutorTransaccional;
 import pe.fincore.transaction_service.domain.ports.IdempotenciaRepository;
 import pe.fincore.transaction_service.domain.ports.LedgerRepository;
 import pe.fincore.transaction_service.domain.ports.LimiteRepository;
+import pe.fincore.transaction_service.domain.ports.RegistroDeEventos;
 import pe.fincore.transaction_service.domain.ports.Reloj;
 import pe.fincore.transaction_service.domain.ports.TransferenciaRepository;
 
@@ -26,8 +27,8 @@ public class AplicacionConfig {
     OperacionesDeDinero operacionesDeDinero(LedgerRepository ledger, TransferenciaRepository transferencias,
                                             IdempotenciaRepository idempotencia, AcumuladoDiarioRepository acumulados,
                                             LimiteRepository limites, CuentaGateway cuentas,
-                                            EjecutorTransaccional transaccion, Reloj reloj) {
+                                            EjecutorTransaccional transaccion, Reloj reloj, RegistroDeEventos eventos) {
         return new OperacionesDeDinero(ledger, transferencias, idempotencia, acumulados, limites, cuentas,
-                transaccion, reloj);
+                transaccion, reloj, eventos);
     }
 }

@@ -25,7 +25,7 @@ public class ClienteRemotoConfig {
         HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         JdkClientHttpRequestFactory fabrica = new JdkClientHttpRequestFactory(http);
         fabrica.setReadTimeout(Duration.ofSeconds(3));
-        RestClient cliente = constructor.baseUrl("http://account-service").requestFactory(fabrica).build();
+        RestClient cliente = constructor.clone().baseUrl("http://account-service").requestFactory(fabrica).build();
         return new CuentaHttpAdapter(cliente, TokenDeLaPeticion::actual);
     }
 }

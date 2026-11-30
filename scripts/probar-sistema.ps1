@@ -210,6 +210,38 @@ if ($cuentaA -and $cuentaB) {
     Write-Host "      (No se pudieron abrir las cuentas: se omiten las pruebas de dinero)" -ForegroundColor Yellow
 }
 
+
+Write-Host ""
+Write-Host "Auditoria y notificaciones (el cartero del Outbox reparte los avisos)..." -ForegroundColor Cyan
+if ($cuentaA -and $clienteMarta) {
+    $tokenAuditor = Obtener-Token "auditor1"
+    if ($tokenAuditor) { $estadoAuditor = 200 } else { $estadoAuditor = 0 }
+    Anotar "Login del auditor" 200 $estadoAuditor
+    $cabAuditor = @{ Authorization = "Bearer $tokenAuditor" }
+
+    # El cartero reparte cada 2 segundos: se espera hasta 40 segundos a que lleguen todos los avisos.
+    $registros = @()
+    $notificaciones = @()
+    for ($i = 0; $i -lt 20; $i++) {
+        $r1 = Llamar "GET" "$gateway/auditoria?cuentaId=$($cuentaA.id)" $cabAuditor $null
+        if ($r1.Estado -eq 200) { $registros = @($r1.Cuerpo | ConvertFrom-Json) }
+        $r2 = Llamar "GET" "$gateway/notificaciones?clienteId=$clienteMarta" $cabOperador $null
+        if ($r2.Estado -eq 200) { $notificaciones = @($r2.Cuerpo | ConvertFrom-Json) }
+        if ($registros.Count -ge 4 -and $notificaciones.Count -ge 5) { break }
+        Start-Sleep -Seconds 2
+    }
+    Anotar "El auditor ve los 4 registros de la cuenta A (deposito, transferencia, rechazo y retiro)" 4 $registros.Count
+    Anotar "Marta recibio 5 notificaciones (deposito, envio, recepcion, rechazo y retiro)" 5 $notificaciones.Count
+
+    $r = Llamar "GET" "$gateway/auditoria?cuentaId=$($cuentaA.id)" $cabOperador $null
+    Anotar "Un operador NO puede consultar la auditoria" 403 $r.Estado
+
+    $r = Llamar "POST" "http://localhost:8085/eventos" $null "{}"
+    Anotar "Enviar un evento a auditoria sin la clave interna" 401 $r.Estado
+} else {
+    Write-Host "      (No hay cuentas de la prueba anterior: se omiten las pruebas de auditoria)" -ForegroundColor Yellow
+}
+
 $fallos = @($resultados | Where-Object { -not $_ }).Count
 Write-Host ""
 if ($fallos -eq 0) {

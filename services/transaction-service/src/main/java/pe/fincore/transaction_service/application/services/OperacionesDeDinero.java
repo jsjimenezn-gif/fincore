@@ -11,6 +11,7 @@ import pe.fincore.transaction_service.domain.model.CajaDelBanco;
 import pe.fincore.transaction_service.domain.model.ClaveIdempotencia;
 import pe.fincore.transaction_service.domain.model.CuentaLedger;
 import pe.fincore.transaction_service.domain.model.Dinero;
+import pe.fincore.transaction_service.domain.model.EventoDeOperacion;
 import pe.fincore.transaction_service.domain.model.FondosInsuficientesException;
 import pe.fincore.transaction_service.domain.model.LibroContable;
 import pe.fincore.transaction_service.domain.model.LimiteExcedidoException;
@@ -29,6 +30,7 @@ import pe.fincore.transaction_service.domain.ports.IdempotenciaRepository;
 import pe.fincore.transaction_service.domain.ports.LedgerRepository;
 import pe.fincore.transaction_service.domain.ports.LimiteRepository;
 import pe.fincore.transaction_service.domain.ports.Reloj;
+import pe.fincore.transaction_service.domain.ports.RegistroDeEventos;
 import pe.fincore.transaction_service.domain.ports.RegistroIdempotencia;
 import pe.fincore.transaction_service.domain.ports.TransferenciaRepository;
 
@@ -36,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,11 +58,12 @@ public class OperacionesDeDinero implements OperarDineroUseCase, ConsultarUseCas
     private final CuentaGateway cuentas;
     private final EjecutorTransaccional transaccion;
     private final Reloj reloj;
+    private final RegistroDeEventos eventos;
 
     public OperacionesDeDinero(LedgerRepository ledger, TransferenciaRepository transferencias,
                                IdempotenciaRepository idempotencia, AcumuladoDiarioRepository acumulados,
                                LimiteRepository limites, CuentaGateway cuentas,
-                               EjecutorTransaccional transaccion, Reloj reloj) {
+                               EjecutorTransaccional transaccion, Reloj reloj, RegistroDeEventos eventos) {
         this.ledger = ledger;
         this.transferencias = transferencias;
         this.idempotencia = idempotencia;
@@ -68,6 +72,7 @@ public class OperacionesDeDinero implements OperarDineroUseCase, ConsultarUseCas
         this.cuentas = cuentas;
         this.transaccion = transaccion;
         this.reloj = reloj;
+        this.eventos = eventos;
     }
 
     // ===================== operaciones =====================
@@ -121,19 +126,22 @@ public class OperacionesDeDinero implements OperarDineroUseCase, ConsultarUseCas
         // 2) Se verifican las cuentas con account-service. Se hace ANTES de abrir la transacción
         //    para no mantener bloqueos de la base de datos mientras se espera una respuesta de red.
         TipoCuenta tipoParaLimite = null;
+        Map<UUID, UUID> clientePorCuenta = new HashMap<>();
         for (UUID cuentaId : cuentasDeClientes) {
             DatosDeCuenta datos = validarCuenta(cuentaId, op.monto().moneda());
+            clientePorCuenta.put(cuentaId, datos.clienteId());
             if (cuentaId.equals(op.cuentaDeLimite())) {
                 tipoParaLimite = datos.tipo();
             }
         }
         TipoCuenta tipoDeLimite = tipoParaLimite;
 
-        // 3) El movimiento de dinero, como UNA sola transacción.
-        return transaccion.ejecutar(() -> ejecutarEnTransaccion(op, huella, tipoDeLimite));
+        // 3) El movimiento de dinero (y su aviso en la bandeja de salida), como UNA sola transacción.
+        return transaccion.ejecutar(() -> ejecutarEnTransaccion(op, huella, tipoDeLimite, clientePorCuenta));
     }
 
-    private ResultadoOperacion ejecutarEnTransaccion(Operacion op, String huella, TipoCuenta tipoDeLimite) {
+    private ResultadoOperacion ejecutarEnTransaccion(Operacion op, String huella, TipoCuenta tipoDeLimite,
+                                                     Map<UUID, UUID> clientePorCuenta) {
         Instant ahora = reloj.ahora();
         Moneda moneda = op.monto().moneda();
 
@@ -174,6 +182,9 @@ public class OperacionesDeDinero implements OperarDineroUseCase, ConsultarUseCas
         }
         transferencias.guardar(transferencia);
         idempotencia.vincular(op.usuarioId(), op.clave(), transferencia.id());
+        // El aviso se guarda en la MISMA transacción: o se guardan el movimiento y el aviso, o ninguno.
+        eventos.registrar(EventoDeOperacion.de(transferencia, clientePorCuenta.get(op.origenId()),
+                clientePorCuenta.get(op.destinoId()), ahora));
         return new ResultadoOperacion(transferencia, false);
     }
 

@@ -3,6 +3,7 @@ package pe.fincore.transaction_service.application.services;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.context.annotation.Import;
 import pe.fincore.transaction_service.CuentasDePrueba;
 import pe.fincore.transaction_service.TestcontainersConfiguration;
@@ -56,6 +57,8 @@ class OperacionesDeDineroTest {
     private ConsultarUseCase consultar;
     @Autowired
     private LedgerRepository ledger;
+    @Autowired
+    private JdbcClient jdbc;
 
     private static Dinero soles(String monto) {
         return Dinero.de(monto, Moneda.PEN);
@@ -326,5 +329,45 @@ class OperacionesDeDineroTest {
     @Test
     void unaCuentaSinMovimientosTieneSaldoCero() {
         assertEquals(soles("0.00"), disponible(cuenta()));
+    }
+
+    private long avisos(UUID transferenciaId) {
+        return jdbc.sql("SELECT count(*) FROM outbox WHERE payload ->> 'transferenciaId' = :id")
+                .param("id", transferenciaId.toString()).query(Long.class).single();
+    }
+
+    private String tipoDeAviso(UUID transferenciaId) {
+        return jdbc.sql("SELECT tipo_evento FROM outbox WHERE payload ->> 'transferenciaId' = :id")
+                .param("id", transferenciaId.toString()).query(String.class).single();
+    }
+
+    @Test
+    void unaOperacionCompletadaDejaUnAvisoPendienteEnLaBandejaDeSalida() {
+        ResultadoOperacion resultado = depositar(cuenta(), "100.00");
+
+        UUID id = resultado.transferencia().id();
+        assertEquals(1, avisos(id));
+        assertEquals("OPERACION_COMPLETADA", tipoDeAviso(id));
+    }
+
+    @Test
+    void unaOperacionRechazadaTambienDejaSuAviso() {
+        UUID ana = cuenta();
+        depositar(ana, "10.00");
+
+        ResultadoOperacion resultado = transferir(ana, cuenta(), "99.00");
+
+        assertEquals(EstadoTransferencia.RECHAZADA, resultado.transferencia().estado());
+        assertEquals("OPERACION_RECHAZADA", tipoDeAviso(resultado.transferencia().id()));
+    }
+
+    @Test
+    void repetirLaMismaClaveNoGeneraOtroAviso() {
+        ComandoDeposito comando = new ComandoDeposito(USUARIO, clave(), cuenta(), soles("50.00"));
+
+        ResultadoOperacion primera = operar.depositar(comando);
+        operar.depositar(comando);
+
+        assertEquals(1, avisos(primera.transferencia().id()));
     }
 }

@@ -1,0 +1,57 @@
+package pe.fincore.notification_service.infrastructure.config;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration
+@EnableWebSecurity
+public class SeguridadConfig {
+
+    @Bean
+    SecurityFilterChain cadenaDeFiltros(HttpSecurity http) throws Exception {
+        return http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(reglas -> reglas
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Este punto lo usan los demás servicios (no las personas): lo protege la clave interna.
+                        .requestMatchers(HttpMethod.POST, "/eventos").permitAll()
+                        .requestMatchers("/notificaciones", "/notificaciones/**").hasRole("OPERADOR")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(servidor -> servidor
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(convertidorDeRoles())))
+                .build();
+    }
+
+    @Bean
+    JwtDecoder jwtDecoder(@Value("${fincore.seguridad.jwks-uri}") String jwksUri,
+                          @Value("${fincore.seguridad.emisor}") String emisor) {
+        NimbusJwtDecoder decodificador = NimbusJwtDecoder.withJwkSetUri(jwksUri).build();
+        decodificador.setJwtValidator(JwtValidators.createDefaultWithIssuer(emisor));
+        return decodificador;
+    }
+
+    private JwtAuthenticationConverter convertidorDeRoles() {
+        JwtGrantedAuthoritiesConverter autoridades = new JwtGrantedAuthoritiesConverter();
+        autoridades.setAuthoritiesClaimName("roles");
+        autoridades.setAuthorityPrefix("ROLE_");
+        JwtAuthenticationConverter convertidor = new JwtAuthenticationConverter();
+        convertidor.setJwtGrantedAuthoritiesConverter(autoridades);
+        return convertidor;
+    }
+}

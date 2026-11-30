@@ -50,6 +50,7 @@ class GatewayRutasTest {
     private static final HttpServer CLIENTES_FALSO = crearServidorDeClientes();
     private static final HttpServer CUENTAS_FALSO = crearServidorDeCuentas();
     private static final HttpServer DINERO_FALSO = crearServidorDeDinero();
+    private static final HttpServer SECUNDARIOS_FALSO = crearServidorDeAuditoriaYNotificaciones();
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -67,6 +68,10 @@ class GatewayRutasTest {
                 () -> "http://localhost:" + CUENTAS_FALSO.getAddress().getPort());
         registro.add("spring.cloud.discovery.client.simple.instances.transaction-service[0].uri",
                 () -> "http://localhost:" + DINERO_FALSO.getAddress().getPort());
+        registro.add("spring.cloud.discovery.client.simple.instances.audit-service[0].uri",
+                () -> "http://localhost:" + SECUNDARIOS_FALSO.getAddress().getPort());
+        registro.add("spring.cloud.discovery.client.simple.instances.notification-service[0].uri",
+                () -> "http://localhost:" + SECUNDARIOS_FALSO.getAddress().getPort());
         registro.add("fincore.seguridad.jwks-uri", () -> auth + "/auth/.well-known/jwks.json");
         registro.add("fincore.seguridad.emisor", () -> EMISOR);
     }
@@ -77,6 +82,7 @@ class GatewayRutasTest {
         CLIENTES_FALSO.stop(0);
         CUENTAS_FALSO.stop(0);
         DINERO_FALSO.stop(0);
+        SECUNDARIOS_FALSO.stop(0);
     }
 
     // ---------- servidores falsos ----------
@@ -139,6 +145,18 @@ class GatewayRutasTest {
             for (String ruta : new String[]{"/transferencias", "/depositos", "/retiros", "/saldos"}) {
                 servidor.createContext(ruta, intercambio -> responder(intercambio, 200, "{\"dinero\":true}"));
             }
+            servidor.start();
+            return servidor;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static HttpServer crearServidorDeAuditoriaYNotificaciones() {
+        try {
+            HttpServer servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            servidor.createContext("/auditoria", intercambio -> responder(intercambio, 200, "{\"auditoria\":true}"));
+            servidor.createContext("/notificaciones", intercambio -> responder(intercambio, 200, "{\"notificaciones\":true}"));
             servidor.start();
             return servidor;
         } catch (IOException e) {
@@ -295,5 +313,42 @@ class GatewayRutasTest {
     @Test
     void unaPeticionSinTokenAlServicioDeDineroDevuelve401() throws Exception {
         assertEquals(401, pedir("POST", "/transferencias", null).statusCode());
+    }
+
+    @Test
+    void unAuditorLlegaAlServicioDeAuditoria() throws Exception {
+        HttpResponse<String> respuesta = pedir("GET", "/auditoria?cuentaId=abc", tokenValido("AUDITOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"auditoria\":true"));
+    }
+
+    @Test
+    void unOperadorNoPuedeConsultarLaAuditoria() throws Exception {
+        assertEquals(403, pedir("GET", "/auditoria", tokenValido("OPERADOR")).statusCode());
+    }
+
+    @Test
+    void unaPeticionSinTokenALaAuditoriaDevuelve401() throws Exception {
+        assertEquals(401, pedir("GET", "/auditoria", null).statusCode());
+    }
+
+    @Test
+    void elPuntoInternoDeEventosNoSeExponeAfuera() throws Exception {
+        assertEquals(401, pedir("POST", "/eventos", null).statusCode());
+        assertEquals(403, pedir("POST", "/eventos", tokenValido("OPERADOR")).statusCode());
+    }
+
+    @Test
+    void unOperadorLlegaAlServicioDeNotificaciones() throws Exception {
+        HttpResponse<String> respuesta = pedir("GET", "/notificaciones?clienteId=abc", tokenValido("OPERADOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"notificaciones\":true"));
+    }
+
+    @Test
+    void unUsuarioConRolClienteNoVeNotificaciones() throws Exception {
+        assertEquals(403, pedir("GET", "/notificaciones?clienteId=abc", tokenValido("CLIENTE")).statusCode());
     }
 }

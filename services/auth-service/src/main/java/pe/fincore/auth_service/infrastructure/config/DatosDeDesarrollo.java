@@ -23,6 +23,7 @@ public class DatosDeDesarrollo {
         return argumentos -> {
             crearSiNoExiste(usuarios, hasher, "operador1", Rol.OPERADOR);
             crearSiNoExiste(usuarios, hasher, "cliente1", Rol.CLIENTE);
+            crearSiNoExiste(usuarios, hasher, "auditor1", Rol.AUDITOR);
         };
     }
 

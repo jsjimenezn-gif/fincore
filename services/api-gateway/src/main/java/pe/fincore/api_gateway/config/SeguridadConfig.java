@@ -34,6 +34,8 @@ public class SeguridadConfig {
                         .requestMatchers("/clientes", "/clientes/**").hasRole("OPERADOR")
                         .requestMatchers("/cuentas", "/cuentas/**").hasRole("OPERADOR")
                         .requestMatchers("/transferencias/**", "/depositos/**", "/retiros/**", "/saldos/**").hasRole("OPERADOR")
+                        .requestMatchers("/auditoria", "/auditoria/**").hasRole("AUDITOR")
+                        .requestMatchers("/notificaciones", "/notificaciones/**").hasRole("OPERADOR")
                         // Lo que no se permite expresamente queda cerrado.
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(servidor -> servidor

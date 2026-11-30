@@ -32,7 +32,7 @@ function Abrir-Servicio($nombre, $carpeta, $extra) {
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "`"$comando`""
 }
 
-$ocupados = @(8761, 8081, 8082, 8083, 8084, 8080) | Where-Object { Puerto-Abierto $_ }
+$ocupados = @(8761, 8081, 8082, 8083, 8084, 8085, 8086, 8080) | Where-Object { Puerto-Abierto $_ }
 if ($ocupados) {
     Write-Host "Estos puertos ya estan en uso: $($ocupados -join ', ')." -ForegroundColor Red
     Write-Host "Ejecuta primero: powershell -ExecutionPolicy Bypass -File .\scripts\detener-sistema.ps1"
@@ -47,19 +47,41 @@ if ($LASTEXITCODE -ne 0) {
 }
 if (-not (Esperar-Puerto 5433 "PostgreSQL")) { exit 1 }
 
+# La base de datos de auditoria se agrego despues: si el volumen de PostgreSQL ya existia, hay que crearla.
+Write-Host "   Verificando la base de datos de auditoria..."
+$listo = $false
+for ($i = 0; $i -lt 15; $i++) {
+    docker exec fincore-postgres pg_isready -U postgres *> $null
+    if ($LASTEXITCODE -eq 0) { $listo = $true; break }
+    Start-Sleep -Seconds 2
+}
+if ($listo) {
+    $existe = docker exec fincore-postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='audit_db'"
+    if (-not ($existe -match "1")) {
+        Write-Host "   Creando audit_db..."
+        Get-Content "$raiz\infra\postgres\init\02-create-audit-db.sql" -Raw | docker exec -i fincore-postgres psql -U postgres
+    }
+} else {
+    Write-Host "   No se pudo verificar audit_db: PostgreSQL no estuvo listo a tiempo." -ForegroundColor Red
+}
+
 Write-Host "2/4 Directorio (Eureka)..." -ForegroundColor Cyan
 Abrir-Servicio "discovery-service" "discovery-service" ""
 if (-not (Esperar-Puerto 8761 "discovery-service")) { exit 1 }
 
-Write-Host "3/4 Auth, Customer, Account y Transaction..." -ForegroundColor Cyan
+Write-Host "3/4 Auth, Customer, Account, Transaction, Audit y Notification..." -ForegroundColor Cyan
 Abrir-Servicio "auth-service" "auth-service" "'-Dspring-boot.run.profiles=dev'"
 Abrir-Servicio "customer-service" "customer-service" ""
 Abrir-Servicio "account-service" "account-service" ""
 Abrir-Servicio "transaction-service" "transaction-service" ""
+Abrir-Servicio "audit-service" "audit-service" ""
+Abrir-Servicio "notification-service" "notification-service" ""
 if (-not (Esperar-Puerto 8081 "auth-service")) { exit 1 }
 if (-not (Esperar-Puerto 8082 "customer-service")) { exit 1 }
 if (-not (Esperar-Puerto 8083 "account-service")) { exit 1 }
 if (-not (Esperar-Puerto 8084 "transaction-service")) { exit 1 }
+if (-not (Esperar-Puerto 8085 "audit-service")) { exit 1 }
+if (-not (Esperar-Puerto 8086 "notification-service")) { exit 1 }
 
 Write-Host "4/4 Gateway..." -ForegroundColor Cyan
 Abrir-Servicio "api-gateway" "api-gateway" ""
