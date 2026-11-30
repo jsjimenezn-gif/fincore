@@ -59,7 +59,7 @@ jobs:
       # Solo si el repositorio tiene configurados los secretos SONAR_TOKEN y SONAR_HOST_URL.
       - name: Análisis de calidad con SonarQube (opcional)
         if: ${{ env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != '' }}
-        run: ./mvnw -B -ntp sonar:sonar -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
+        run: ./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.host.url="$SONAR_HOST_URL" -Dsonar.token="$SONAR_TOKEN"
 
       - name: Guardar los informes de pruebas y cobertura
         if: always()

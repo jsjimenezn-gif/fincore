@@ -62,8 +62,17 @@ foreach ($servicio in $Servicios) {
     $registro = "$raiz\logs\sonar-$servicio.log"
     Write-Host ("   {0} ..." -f $servicio)
     Push-Location $carpeta
-    cmd /c ".\mvnw.cmd -B verify sonar:sonar -Dsonar.host.url=$sonar -Dsonar.token=$token -Dsonar.qualitygate.wait=true > `"$registro`" 2>&1"
+    # Nombre completo del complemento: la abreviatura sonar:sonar no la conoce Maven.
+    cmd /c ".\mvnw.cmd -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.host.url=$sonar -Dsonar.token=$token -Dsonar.qualitygate.wait=true > `"$registro`" 2>&1"
     Pop-Location
+    if (Select-String -Path $registro -Pattern "Analysis report uploaded" -Quiet) {
+        $puerta = Select-String -Path $registro -Pattern "QUALITY GATE STATUS: (\w+)" | Select-Object -First 1
+        $textoPuerta = "sin dato"
+        if ($puerta) { $textoPuerta = $puerta.Matches[0].Groups[1].Value }
+        Write-Host "      analisis enviado a SonarQube (puerta de calidad: $textoPuerta)"
+    } else {
+        Write-Host "      FALLO: mira logs\sonar-$servicio.log" -ForegroundColor Red
+    }
 }
 
 # 4) Leer los resultados
