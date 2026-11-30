@@ -2,7 +2,7 @@
 # Uso, desde la carpeta fincore:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\detener-sistema.ps1
 
-$puertos = @(8761, 8081, 8082, 8083, 8080)
+$puertos = @(8761, 8081, 8082, 8083, 8084, 8080)
 $detenidos = 0
 foreach ($puerto in $puertos) {
     $conexiones = Get-NetTCPConnection -LocalPort $puerto -State Listen -ErrorAction SilentlyContinue

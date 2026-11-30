@@ -32,7 +32,7 @@ function Abrir-Servicio($nombre, $carpeta, $extra) {
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "`"$comando`""
 }
 
-$ocupados = @(8761, 8081, 8082, 8083, 8080) | Where-Object { Puerto-Abierto $_ }
+$ocupados = @(8761, 8081, 8082, 8083, 8084, 8080) | Where-Object { Puerto-Abierto $_ }
 if ($ocupados) {
     Write-Host "Estos puertos ya estan en uso: $($ocupados -join ', ')." -ForegroundColor Red
     Write-Host "Ejecuta primero: powershell -ExecutionPolicy Bypass -File .\scripts\detener-sistema.ps1"
@@ -51,13 +51,15 @@ Write-Host "2/4 Directorio (Eureka)..." -ForegroundColor Cyan
 Abrir-Servicio "discovery-service" "discovery-service" ""
 if (-not (Esperar-Puerto 8761 "discovery-service")) { exit 1 }
 
-Write-Host "3/4 Auth, Customer y Account..." -ForegroundColor Cyan
+Write-Host "3/4 Auth, Customer, Account y Transaction..." -ForegroundColor Cyan
 Abrir-Servicio "auth-service" "auth-service" "'-Dspring-boot.run.profiles=dev'"
 Abrir-Servicio "customer-service" "customer-service" ""
 Abrir-Servicio "account-service" "account-service" ""
+Abrir-Servicio "transaction-service" "transaction-service" ""
 if (-not (Esperar-Puerto 8081 "auth-service")) { exit 1 }
 if (-not (Esperar-Puerto 8082 "customer-service")) { exit 1 }
 if (-not (Esperar-Puerto 8083 "account-service")) { exit 1 }
+if (-not (Esperar-Puerto 8084 "transaction-service")) { exit 1 }
 
 Write-Host "4/4 Gateway..." -ForegroundColor Cyan
 Abrir-Servicio "api-gateway" "api-gateway" ""

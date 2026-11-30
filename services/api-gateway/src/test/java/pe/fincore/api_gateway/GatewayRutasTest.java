@@ -49,6 +49,7 @@ class GatewayRutasTest {
     private static final HttpServer AUTH_FALSO = crearServidorDeAuth();
     private static final HttpServer CLIENTES_FALSO = crearServidorDeClientes();
     private static final HttpServer CUENTAS_FALSO = crearServidorDeCuentas();
+    private static final HttpServer DINERO_FALSO = crearServidorDeDinero();
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -64,6 +65,8 @@ class GatewayRutasTest {
                 () -> "http://localhost:" + CLIENTES_FALSO.getAddress().getPort());
         registro.add("spring.cloud.discovery.client.simple.instances.account-service[0].uri",
                 () -> "http://localhost:" + CUENTAS_FALSO.getAddress().getPort());
+        registro.add("spring.cloud.discovery.client.simple.instances.transaction-service[0].uri",
+                () -> "http://localhost:" + DINERO_FALSO.getAddress().getPort());
         registro.add("fincore.seguridad.jwks-uri", () -> auth + "/auth/.well-known/jwks.json");
         registro.add("fincore.seguridad.emisor", () -> EMISOR);
     }
@@ -73,6 +76,7 @@ class GatewayRutasTest {
         AUTH_FALSO.stop(0);
         CLIENTES_FALSO.stop(0);
         CUENTAS_FALSO.stop(0);
+        DINERO_FALSO.stop(0);
     }
 
     // ---------- servidores falsos ----------
@@ -122,6 +126,19 @@ class GatewayRutasTest {
         try {
             HttpServer servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             servidor.createContext("/cuentas", intercambio -> responder(intercambio, 200, "{\"cuentas\":true}"));
+            servidor.start();
+            return servidor;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static HttpServer crearServidorDeDinero() {
+        try {
+            HttpServer servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            for (String ruta : new String[]{"/transferencias", "/depositos", "/retiros", "/saldos"}) {
+                servidor.createContext(ruta, intercambio -> responder(intercambio, 200, "{\"dinero\":true}"));
+            }
             servidor.start();
             return servidor;
         } catch (IOException e) {
@@ -260,5 +277,23 @@ class GatewayRutasTest {
     @Test
     void unaPeticionSinTokenACuentasDevuelve401() throws Exception {
         assertEquals(401, pedir("GET", "/cuentas", null).statusCode());
+    }
+
+    @Test
+    void unOperadorLlegaAlServicioDeDinero() throws Exception {
+        HttpResponse<String> respuesta = pedir("GET", "/saldos/abc", tokenValido("OPERADOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"dinero\":true"));
+    }
+
+    @Test
+    void unUsuarioConRolClienteNoPuedeMoverDinero() throws Exception {
+        assertEquals(403, pedir("POST", "/depositos", tokenValido("CLIENTE")).statusCode());
+    }
+
+    @Test
+    void unaPeticionSinTokenAlServicioDeDineroDevuelve401() throws Exception {
+        assertEquals(401, pedir("POST", "/transferencias", null).statusCode());
     }
 }

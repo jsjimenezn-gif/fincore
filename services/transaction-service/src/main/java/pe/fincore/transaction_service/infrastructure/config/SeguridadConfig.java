@@ -32,7 +32,7 @@ public class SeguridadConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(reglas -> reglas
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .requestMatchers("/transferencias/**", "/depositos/**", "/retiros/**", "/saldos/**").authenticated()
+                        .requestMatchers("/transferencias/**", "/depositos/**", "/retiros/**", "/saldos/**").hasRole("OPERADOR")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(servidor -> servidor
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(convertidorDeRoles())))

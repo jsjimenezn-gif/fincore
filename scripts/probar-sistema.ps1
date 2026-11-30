@@ -129,6 +129,87 @@ Anotar "Consultar cuentas con rol CLIENTE (sin permiso)" 403 $r.Estado
 $r = Llamar "GET" "$gateway/cuentas?clienteId=$clienteId" $null $null
 Anotar "Consultar cuentas sin token" 401 $r.Estado
 
+
+Write-Host ""
+Write-Host "Dinero (transaction-service: depositos, retiros y transferencias)..." -ForegroundColor Cyan
+$dni3 = [string](Get-Random -Minimum 10000000 -Maximum 99999999)
+$cliente3 = @{ tipoDocumento = "DNI"; numeroDocumento = $dni3; nombres = "Marta"; apellidos = "Soto Ruiz"; correo = "marta@correo.pe"; telefono = "923456789" } | ConvertTo-Json -Compress
+$r = Llamar "POST" "$gateway/clientes" $cabOperador $cliente3
+$clienteMarta = ""
+if ($r.Estado -eq 201) { $clienteMarta = ($r.Cuerpo | ConvertFrom-Json).id }
+$aperturaMarta = @{ clienteId = $clienteMarta; tipo = "AHORRO"; moneda = "PEN" } | ConvertTo-Json -Compress
+$cuentaA = $null
+$cuentaB = $null
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $aperturaMarta
+if ($r.Estado -eq 201) { $cuentaA = $r.Cuerpo | ConvertFrom-Json }
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $aperturaMarta
+if ($r.Estado -eq 201) { $cuentaB = $r.Cuerpo | ConvertFrom-Json }
+
+if ($cuentaA -and $cuentaB) {
+    $sufijo = [guid]::NewGuid().ToString()
+    $cabDeposito = $cabOperador + @{ "Idempotency-Key" = "dep-$sufijo" }
+    $deposito = @{ cuentaId = $cuentaA.id; monto = [decimal]500.00; moneda = "PEN" } | ConvertTo-Json -Compress
+
+    $r = Llamar "POST" "$gateway/depositos" $cabDeposito $deposito
+    Anotar "Depositar S/ 500 en la cuenta A" 201 $r.Estado
+
+    $r = Llamar "POST" "$gateway/depositos" $cabDeposito $deposito
+    Anotar "Repetir el mismo deposito con la misma clave (no se duplica)" 200 $r.Estado
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $saldoA = $null
+    if ($r.Estado -eq 200) { $saldoA = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "Saldo de A tras el deposito repetido (500, no 1000)" 500 $saldoA
+
+    $cabTransferencia = $cabOperador + @{ "Idempotency-Key" = "tr-$sufijo" }
+    $transferencia = @{ cuentaOrigenId = $cuentaA.id; cuentaDestinoId = $cuentaB.id; monto = [decimal]120.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/transferencias" $cabTransferencia $transferencia
+    Anotar "Transferir S/ 120 de A a B" 201 $r.Estado
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $saldoA = $null
+    if ($r.Estado -eq 200) { $saldoA = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "Saldo de A despues de transferir (380)" 380 $saldoA
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaB.id)" $cabOperador $null
+    $saldoB = $null
+    if ($r.Estado -eq 200) { $saldoB = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "Saldo de B despues de recibir (120)" 120 $saldoB
+
+    $cabSinFondos = $cabOperador + @{ "Idempotency-Key" = "sf-$sufijo" }
+    $grande = @{ cuentaOrigenId = $cuentaA.id; cuentaDestinoId = $cuentaB.id; monto = [decimal]1000.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/transferencias" $cabSinFondos $grande
+    Anotar "Transferir mas de lo que hay (rechazada por fondos)" 422 $r.Estado
+
+    $otroDeposito = @{ cuentaId = $cuentaA.id; monto = [decimal]900.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/depositos" $cabDeposito $otroDeposito
+    Anotar "Reutilizar la clave de un deposito con otro monto" 422 $r.Estado
+
+    $r = Llamar "POST" "$gateway/depositos" $cabOperador $deposito
+    Anotar "Depositar sin clave de idempotencia" 400 $r.Estado
+
+    $cabRetiro = $cabOperador + @{ "Idempotency-Key" = "ret-$sufijo" }
+    $retiro = @{ cuentaId = $cuentaA.id; monto = [decimal]100.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/retiros" $cabRetiro $retiro
+    Anotar "Retirar S/ 100 de A" 201 $r.Estado
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $saldoA = $null
+    if ($r.Estado -eq 200) { $saldoA = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "Saldo de A tras el retiro (280)" 280 $saldoA
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)/movimientos?limite=2" $cabOperador $null
+    Anotar "Ver los ultimos movimientos de A" 200 $r.Estado
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" @{ Authorization = "Bearer $tokenCliente" } $null
+    Anotar "Consultar saldos con rol CLIENTE (sin permiso)" 403 $r.Estado
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $null $null
+    Anotar "Consultar saldos sin token" 401 $r.Estado
+} else {
+    Write-Host "      (No se pudieron abrir las cuentas: se omiten las pruebas de dinero)" -ForegroundColor Yellow
+}
+
 $fallos = @($resultados | Where-Object { -not $_ }).Count
 Write-Host ""
 if ($fallos -eq 0) {

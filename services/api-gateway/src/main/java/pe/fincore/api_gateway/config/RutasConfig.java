@@ -2,6 +2,7 @@ package pe.fincore.api_gateway.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.function.RequestPredicate;
 import org.springframework.web.servlet.function.RequestPredicates;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -20,6 +21,7 @@ public class RutasConfig {
     static final String SERVICIO_AUTH = "auth-service";
     static final String SERVICIO_CLIENTES = "customer-service";
     static final String SERVICIO_CUENTAS = "account-service";
+    static final String SERVICIO_DINERO = "transaction-service";
 
     /** Solo el login de auth-service se expone hacia afuera; el resto de sus rutas es interno. */
     @Bean
@@ -43,6 +45,18 @@ public class RutasConfig {
         return route("cuentas")
                 .route(RequestPredicates.path("/cuentas").or(RequestPredicates.path("/cuentas/**")), http())
                 .filter(lb(SERVICIO_CUENTAS))
+                .build();
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> rutaDinero() {
+        RequestPredicate dinero = RequestPredicates.path("/transferencias/**")
+                .or(RequestPredicates.path("/depositos/**"))
+                .or(RequestPredicates.path("/retiros/**"))
+                .or(RequestPredicates.path("/saldos/**"));
+        return route("dinero")
+                .route(dinero, http())
+                .filter(lb(SERVICIO_DINERO))
                 .build();
     }
 }
