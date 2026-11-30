@@ -39,3 +39,13 @@ por ejemplo SonarCloud). Si no existen, el paso de Sonar se omite sin error.
 - SonarQube corre en local solo para desarrollo: usa una base de datos interna y se pierde si se borra su volumen.
 - El umbral de cobertura (60 %) es un punto de partida; conviene subirlo con el tiempo.
 - Falta un análisis de dependencias vulnerables dentro del propio flujo (hoy lo cubre Dependabot).
+
+## Hallazgos de SonarQube ya revisados (primer análisis)
+
+| Hallazgo | Dónde | Decisión | Razón |
+|---|---|---|---|
+| `java:S4502` CSRF desactivado | `SeguridadConfig` de los 8 servicios con seguridad | Falso positivo, documentado con `// NOSONAR` | La API no usa cookies ni sesión: el token viaja en la cabecera `Authorization`, que un sitio malicioso no puede hacer enviar al navegador |
+| `java:S5804` enumeración de usuarios | `auth-service`, `UserDetailsService` de relleno | Falso positivo, documentado con `// NOSONAR` | Ese bean no autentica a nadie; el login real da la misma respuesta 401 si el usuario no existe o la clave es incorrecta (dos pruebas lo verifican) |
+| `java:S8786` expresión regular con retroceso | `customer-service`, `Correo` | **Corregido** | Se reescribió la expresión para que sea de tiempo lineal y se añadieron pruebas (puntos consecutivos y un texto malicioso) |
+
+Regla del equipo: un hallazgo no se silencia sin una razón escrita junto al código; si es real, se corrige.

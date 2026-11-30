@@ -25,7 +25,7 @@ public class SeguridadConfig {
     @Bean
     SecurityFilterChain cadenaDeFiltros(HttpSecurity http) throws Exception {
         return http
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(AbstractHttpConfigurer::disable) // NOSONAR java:S4502 - API sin estado: el token viaja en la cabecera Authorization, no en cookies; CSRF no aplica
                 .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
