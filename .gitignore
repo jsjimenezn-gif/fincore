@@ -11,3 +11,6 @@ logs/
 
 # Token de SonarQube (secreto)
 .sonar-token
+
+# Material de estudio PERSONAL (no se publica)
+docs/repaso/
