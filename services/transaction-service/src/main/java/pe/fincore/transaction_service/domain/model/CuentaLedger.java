@@ -90,6 +90,43 @@ public class CuentaLedger {
         saldoContable = naturaleza == Naturaleza.ACREEDORA ? saldoContable.sumar(monto) : saldoContable.restar(monto);
     }
 
+    /** Aparta dinero para una operación en curso: sigue siendo del cliente, pero ya no puede usarlo. */
+    public void reservar(Dinero monto) {
+        exigirMontoValido(monto);
+        exigirCuentaDeCliente();
+        if (saldoDisponible().esMenorQue(monto)) {
+            throw new FondosInsuficientesException();
+        }
+        saldoReservado = saldoReservado.sumar(monto);
+    }
+
+    /** La operación no se hizo: el dinero apartado vuelve a estar disponible. */
+    public void liberarReserva(Dinero monto) {
+        exigirMontoValido(monto);
+        exigirCuentaDeCliente();
+        if (saldoReservado.esMenorQue(monto)) {
+            throw new IllegalArgumentException("No hay tanto dinero reservado");
+        }
+        saldoReservado = saldoReservado.restar(monto);
+    }
+
+    /** La operación se hizo: el dinero apartado SALE de la cuenta. */
+    public void confirmarReserva(Dinero monto) {
+        exigirMontoValido(monto);
+        exigirCuentaDeCliente();
+        if (saldoReservado.esMenorQue(monto)) {
+            throw new IllegalArgumentException("No hay tanto dinero reservado");
+        }
+        saldoReservado = saldoReservado.restar(monto);
+        saldoContable = saldoContable.restar(monto);
+    }
+
+    private void exigirCuentaDeCliente() {
+        if (naturaleza != Naturaleza.ACREEDORA) {
+            throw new IllegalArgumentException("Solo las cuentas de clientes admiten reservas");
+        }
+    }
+
     public void asignarVersion(Long version) {
         this.version = version;
     }

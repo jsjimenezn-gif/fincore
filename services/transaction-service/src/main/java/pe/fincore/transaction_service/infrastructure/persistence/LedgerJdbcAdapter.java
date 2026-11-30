@@ -106,4 +106,13 @@ public class LedgerJdbcAdapter implements LedgerRepository, AcumuladoDiarioRepos
                 .param("fecha", fecha)
                 .update();
     }
+
+    @Override
+    public void restar(UUID cuentaId, LocalDate fecha, Dinero monto) {
+        jdbc.sql("UPDATE acumulados_diarios SET monto = GREATEST(monto - :monto, 0) WHERE cuenta_id = :id AND fecha = :fecha")
+                .param("monto", monto.monto())
+                .param("id", cuentaId)
+                .param("fecha", fecha)
+                .update();
+    }
 }

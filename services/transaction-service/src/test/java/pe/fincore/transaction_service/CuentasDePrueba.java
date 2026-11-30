@@ -30,6 +30,13 @@ public class CuentasDePrueba {
         return registrar(moneda, TipoCuenta.AHORRO, true);
     }
 
+    /** Una cuenta activa de un cliente conocido (para probar operaciones entre cuentas del mismo cliente). */
+    public static UUID registrarDeCliente(UUID clienteId, Moneda moneda, TipoCuenta tipo) {
+        UUID id = UUID.randomUUID();
+        CUENTAS.put(id, new DatosDeCuenta(id, clienteId, moneda, tipo, true));
+        return id;
+    }
+
     @Bean
     @Primary
     CuentaGateway cuentaGatewayDePrueba() {

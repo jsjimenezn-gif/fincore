@@ -16,7 +16,19 @@ final class Huella {
     }
 
     static String de(TipoOperacion tipo, UUID origen, UUID destino, Dinero monto) {
-        String base = tipo + "|" + origen + "|" + destino + "|" + monto.moneda() + "|" + monto.monto().toPlainString();
+        return resumir(tipo + "|" + origen + "|" + destino + "|" + monto.moneda() + "|" + monto.monto().toPlainString());
+    }
+
+    static String de(TipoOperacion tipo, UUID origen, UUID destino, UUID cotizacionId) {
+        return resumir(tipo + "|" + origen + "|" + destino + "|cotizacion:" + cotizacionId);
+    }
+
+    static String de(TipoOperacion tipo, UUID origen, String destinoExterno, Dinero monto) {
+        return resumir(tipo + "|" + origen + "|externo:" + destinoExterno + "|" + monto.moneda() + "|"
+                + monto.monto().toPlainString());
+    }
+
+    private static String resumir(String base) {
         try {
             byte[] resumen = MessageDigest.getInstance("SHA-256").digest(base.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(resumen);

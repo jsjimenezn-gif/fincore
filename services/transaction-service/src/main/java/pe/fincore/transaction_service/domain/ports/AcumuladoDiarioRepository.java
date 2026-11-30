@@ -12,4 +12,7 @@ public interface AcumuladoDiarioRepository {
     Dinero bloquearYObtener(UUID cuentaId, LocalDate fecha, Moneda moneda);
 
     void sumar(UUID cuentaId, LocalDate fecha, Dinero monto);
+
+    /** Devuelve al cupo del día lo que ya no se usó (por ejemplo, una operación revertida). */
+    void restar(UUID cuentaId, LocalDate fecha, Dinero monto);
 }

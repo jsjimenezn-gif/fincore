@@ -10,9 +10,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import pe.fincore.transaction_service.application.exceptions.ClaveReutilizadaException;
+import pe.fincore.transaction_service.application.exceptions.CotizacionNoEncontradaException;
 import pe.fincore.transaction_service.application.exceptions.CuentaNoEncontradaException;
 import pe.fincore.transaction_service.application.exceptions.OperacionRechazadaException;
 import pe.fincore.transaction_service.application.exceptions.TransferenciaNoEncontradaException;
+import pe.fincore.transaction_service.domain.ports.CamaraNoDisponibleException;
 import pe.fincore.transaction_service.domain.ports.VerificacionDeCuentaNoDisponibleException;
 
 import java.util.List;
@@ -20,7 +22,8 @@ import java.util.List;
 @RestControllerAdvice
 public class ManejadorErrores {
 
-    @ExceptionHandler({CuentaNoEncontradaException.class, TransferenciaNoEncontradaException.class})
+    @ExceptionHandler({CuentaNoEncontradaException.class, TransferenciaNoEncontradaException.class,
+            CotizacionNoEncontradaException.class})
     ProblemDetail noEncontrado(RuntimeException e) {
         return problema(HttpStatus.NOT_FOUND, "No encontrado", e.getMessage());
     }
@@ -39,6 +42,12 @@ public class ManejadorErrores {
     ProblemDetail verificacionNoDisponible() {
         return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio no disponible",
                 "No se pudo verificar la cuenta en este momento. No se movió dinero. Inténtelo más tarde");
+    }
+
+    @ExceptionHandler(CamaraNoDisponibleException.class)
+    ProblemDetail camaraNoDisponible() {
+        return problema(HttpStatus.SERVICE_UNAVAILABLE, "Servicio no disponible",
+                "No se pudo consultar la cámara interbancaria en este momento. Inténtelo más tarde");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
