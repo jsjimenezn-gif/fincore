@@ -142,7 +142,7 @@ class GatewayRutasTest {
     private static HttpServer crearServidorDeDinero() {
         try {
             HttpServer servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
-            for (String ruta : new String[]{"/transferencias", "/depositos", "/retiros", "/saldos"}) {
+            for (String ruta : new String[]{"/transferencias", "/depositos", "/retiros", "/saldos", "/cotizaciones", "/conversiones", "/conciliaciones", "/transferencias-interbancarias"}) {
                 servidor.createContext(ruta, intercambio -> responder(intercambio, 200, "{\"dinero\":true}"));
             }
             servidor.start();
@@ -350,5 +350,31 @@ class GatewayRutasTest {
     @Test
     void unUsuarioConRolClienteNoVeNotificaciones() throws Exception {
         assertEquals(403, pedir("GET", "/notificaciones?clienteId=abc", tokenValido("CLIENTE")).statusCode());
+    }
+
+    @Test
+    void unOperadorLlegaALasCotizaciones() throws Exception {
+        HttpResponse<String> respuesta = pedir("POST", "/cotizaciones", tokenValido("OPERADOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"dinero\":true"));
+    }
+
+    @Test
+    void unUsuarioConRolClienteNoPuedeConvertirMoneda() throws Exception {
+        assertEquals(403, pedir("POST", "/conversiones", tokenValido("CLIENTE")).statusCode());
+    }
+
+    @Test
+    void unOperadorLlegaALaConciliacion() throws Exception {
+        HttpResponse<String> respuesta = pedir("GET", "/conciliaciones/interbancarias?fecha=2026-11-30", tokenValido("OPERADOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"dinero\":true"));
+    }
+
+    @Test
+    void unUsuarioConRolClienteNoPuedeTransferirAOtroBanco() throws Exception {
+        assertEquals(403, pedir("POST", "/transferencias-interbancarias", tokenValido("CLIENTE")).statusCode());
     }
 }

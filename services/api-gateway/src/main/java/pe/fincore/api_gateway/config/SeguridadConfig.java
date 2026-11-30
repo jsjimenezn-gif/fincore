@@ -33,7 +33,8 @@ public class SeguridadConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/clientes", "/clientes/**").hasRole("OPERADOR")
                         .requestMatchers("/cuentas", "/cuentas/**").hasRole("OPERADOR")
-                        .requestMatchers("/transferencias/**", "/depositos/**", "/retiros/**", "/saldos/**").hasRole("OPERADOR")
+                        .requestMatchers("/transferencias/**", "/depositos/**", "/retiros/**", "/saldos/**", "/cotizaciones/**", "/conversiones/**",
+                                "/transferencias-interbancarias/**", "/conciliaciones/**").hasRole("OPERADOR")
                         .requestMatchers("/auditoria", "/auditoria/**").hasRole("AUDITOR")
                         .requestMatchers("/notificaciones", "/notificaciones/**").hasRole("OPERADOR")
                         // Lo que no se permite expresamente queda cerrado.

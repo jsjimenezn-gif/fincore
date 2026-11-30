@@ -55,7 +55,11 @@ public class RutasConfig {
         RequestPredicate dinero = RequestPredicates.path("/transferencias/**")
                 .or(RequestPredicates.path("/depositos/**"))
                 .or(RequestPredicates.path("/retiros/**"))
-                .or(RequestPredicates.path("/saldos/**"));
+                .or(RequestPredicates.path("/saldos/**"))
+                .or(RequestPredicates.path("/cotizaciones/**"))
+                .or(RequestPredicates.path("/conversiones/**"))
+                .or(RequestPredicates.path("/transferencias-interbancarias/**"))
+                .or(RequestPredicates.path("/conciliaciones/**"));
         return route("dinero")
                 .route(dinero, http())
                 .filter(lb(SERVICIO_DINERO))

@@ -219,19 +219,27 @@ if ($cuentaA -and $clienteMarta) {
     Anotar "Login del auditor" 200 $estadoAuditor
     $cabAuditor = @{ Authorization = "Bearer $tokenAuditor" }
 
+    # Cuenta cuantos elementos tiene una lista JSON. Se usa -InputObject (y no la tuberia) porque Windows PowerShell 5.1
+    # entrega una lista como UN solo elemento cuando viene por tuberia, y entonces contaria siempre 1.
+    function Contar-Elementos($json) {
+        $datos = ConvertFrom-Json -InputObject $json
+        if ($null -eq $datos) { return 0 }
+        return @($datos).Count
+    }
+
     # El cartero reparte cada 2 segundos: se espera hasta 40 segundos a que lleguen todos los avisos.
-    $registros = @()
-    $notificaciones = @()
+    $registros = 0
+    $notificaciones = 0
     for ($i = 0; $i -lt 20; $i++) {
         $r1 = Llamar "GET" "$gateway/auditoria?cuentaId=$($cuentaA.id)" $cabAuditor $null
-        if ($r1.Estado -eq 200) { $registros = @($r1.Cuerpo | ConvertFrom-Json) }
+        if ($r1.Estado -eq 200) { $registros = Contar-Elementos $r1.Cuerpo }
         $r2 = Llamar "GET" "$gateway/notificaciones?clienteId=$clienteMarta" $cabOperador $null
-        if ($r2.Estado -eq 200) { $notificaciones = @($r2.Cuerpo | ConvertFrom-Json) }
-        if ($registros.Count -ge 4 -and $notificaciones.Count -ge 5) { break }
+        if ($r2.Estado -eq 200) { $notificaciones = Contar-Elementos $r2.Cuerpo }
+        if ($registros -ge 4 -and $notificaciones -ge 5) { break }
         Start-Sleep -Seconds 2
     }
-    Anotar "El auditor ve los 4 registros de la cuenta A (deposito, transferencia, rechazo y retiro)" 4 $registros.Count
-    Anotar "Marta recibio 5 notificaciones (deposito, envio, recepcion, rechazo y retiro)" 5 $notificaciones.Count
+    Anotar "El auditor ve los 4 registros de la cuenta A (deposito, transferencia, rechazo y retiro)" 4 $registros
+    Anotar "Marta recibio 5 notificaciones (deposito, envio, recepcion, rechazo y retiro)" 5 $notificaciones
 
     $r = Llamar "GET" "$gateway/auditoria?cuentaId=$($cuentaA.id)" $cabOperador $null
     Anotar "Un operador NO puede consultar la auditoria" 403 $r.Estado
@@ -240,6 +248,138 @@ if ($cuentaA -and $clienteMarta) {
     Anotar "Enviar un evento a auditoria sin la clave interna" 401 $r.Estado
 } else {
     Write-Host "      (No hay cuentas de la prueba anterior: se omiten las pruebas de auditoria)" -ForegroundColor Yellow
+}
+
+
+Write-Host ""
+Write-Host "Conversion de moneda (soles a dolares con cotizacion de 60 segundos)..." -ForegroundColor Cyan
+if ($cuentaA -and $clienteMarta) {
+    $aperturaUsd = @{ clienteId = $clienteMarta; tipo = "AHORRO"; moneda = "USD" } | ConvertTo-Json -Compress
+    $cuentaUsd = $null
+    $r = Llamar "POST" "$gateway/cuentas" $cabOperador $aperturaUsd
+    Anotar "Abrir una cuenta de ahorro en dolares" 201 $r.Estado
+    if ($r.Estado -eq 201) { $cuentaUsd = $r.Cuerpo | ConvertFrom-Json }
+
+    $sufijoCambio = [guid]::NewGuid().ToString()
+    $cabDepositoCambio = $cabOperador + @{ "Idempotency-Key" = "dcam-$sufijoCambio" }
+    $depositoCambio = @{ cuentaId = $cuentaA.id; monto = [decimal]1000.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/depositos" $cabDepositoCambio $depositoCambio
+    Anotar "Depositar S/ 1000 mas en la cuenta A" 201 $r.Estado
+
+    if ($cuentaUsd) {
+        $pedidoCotizacion = @{ monedaOrigen = "PEN"; monedaDestino = "USD"; monto = [decimal]100.00 } | ConvertTo-Json -Compress
+        $r = Llamar "POST" "$gateway/cotizaciones" $cabOperador $pedidoCotizacion
+        Anotar "Cotizar S/ 100 a dolares" 201 $r.Estado
+        $cotizacion = $null
+        if ($r.Estado -eq 201) { $cotizacion = $r.Cuerpo | ConvertFrom-Json }
+
+        if ($cotizacion) {
+            Write-Host ("      Tasa: {0}   Recibiria: US$ {1}" -f $cotizacion.tasa, $cotizacion.montoDestino)
+            $cabConversion = $cabOperador + @{ "Idempotency-Key" = "conv-$sufijoCambio" }
+            $pedidoConversion = @{ cuentaOrigenId = $cuentaA.id; cuentaDestinoId = $cuentaUsd.id; cotizacionId = $cotizacion.id } | ConvertTo-Json -Compress
+            $r = Llamar "POST" "$gateway/conversiones" $cabConversion $pedidoConversion
+            Anotar "Convertir con la cotizacion" 201 $r.Estado
+
+            $r = Llamar "POST" "$gateway/conversiones" $cabConversion $pedidoConversion
+            Anotar "Repetir la conversion con la misma clave (no se convierte dos veces)" 200 $r.Estado
+
+            $r = Llamar "GET" "$gateway/saldos/$($cuentaUsd.id)" $cabOperador $null
+            $saldoUsd = $null
+            if ($r.Estado -eq 200) { $saldoUsd = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+            Anotar "Saldo en dolares (100 / 3.7650 redondeado hacia abajo = 26.56)" 26.56 $saldoUsd
+
+            $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+            $saldoPen = $null
+            if ($r.Estado -eq 200) { $saldoPen = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+            Anotar "Saldo en soles (280 + 1000 - 100 = 1180)" 1180 $saldoPen
+
+            $cabOtraClave = $cabOperador + @{ "Idempotency-Key" = "conv2-$sufijoCambio" }
+            $r = Llamar "POST" "$gateway/conversiones" $cabOtraClave $pedidoConversion
+            Anotar "Usar la misma cotizacion con otra clave (ya fue utilizada)" 422 $r.Estado
+        }
+    }
+} else {
+    Write-Host "      (No hay cuentas de la prueba anterior: se omiten las pruebas de conversion)" -ForegroundColor Yellow
+}
+
+
+Write-Host ""
+Write-Host "Transferencias a otro banco (saga: reserva, envio a la camara y resultado)..." -ForegroundColor Cyan
+if ($cuentaA) {
+    $cciBueno = "00200112345678901234"
+    $cciRechazado = "00200112345678900000"
+    $sufijoIb = [guid]::NewGuid().ToString()
+
+    $cabIb1 = $cabOperador + @{ "Idempotency-Key" = "ib1-$sufijoIb" }
+    $pedidoIb1 = @{ cuentaOrigenId = $cuentaA.id; cciDestino = $cciBueno; monto = [decimal]50.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/transferencias-interbancarias" $cabIb1 $pedidoIb1
+    Anotar "Pedir una transferencia de S/ 50 a otro banco (queda en proceso)" 202 $r.Estado
+    $idIb1 = $null
+    if ($r.Estado -eq 202) { $idIb1 = ($r.Cuerpo | ConvertFrom-Json).id }
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $disponible = $null
+    if ($r.Estado -eq 200) { $disponible = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "Los S/ 50 dejan de estar disponibles al instante (1130)" 1130 $disponible
+
+    $estadoIb1 = ""
+    for ($i = 0; $i -lt 20; $i++) {
+        if ($idIb1) {
+            $r = Llamar "GET" "$gateway/transferencias/$idIb1" $cabOperador $null
+            if ($r.Estado -eq 200) { $estadoIb1 = ($r.Cuerpo | ConvertFrom-Json).estado }
+        }
+        if ($estadoIb1 -eq "COMPLETADA" -or $estadoIb1 -eq "REVERSADA") { break }
+        Start-Sleep -Seconds 2
+    }
+    Anotar "La camara acepta y la operacion se completa" "COMPLETADA" $estadoIb1
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $contable = $null
+    $reservado = $null
+    if ($r.Estado -eq 200) {
+        $saldos = $r.Cuerpo | ConvertFrom-Json
+        $contable = [decimal]$saldos.saldoContable
+        $reservado = [decimal]$saldos.saldoReservado
+    }
+    Anotar "El dinero salio de la cuenta (saldo contable 1130)" 1130 $contable
+    Anotar "Ya no queda nada apartado (reservado 0)" 0 $reservado
+
+    $cabIb2 = $cabOperador + @{ "Idempotency-Key" = "ib2-$sufijoIb" }
+    $pedidoIb2 = @{ cuentaOrigenId = $cuentaA.id; cciDestino = $cciRechazado; monto = [decimal]30.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/transferencias-interbancarias" $cabIb2 $pedidoIb2
+    Anotar "Pedir una transferencia a un CCI que el otro banco rechazara" 202 $r.Estado
+    $idIb2 = $null
+    if ($r.Estado -eq 202) { $idIb2 = ($r.Cuerpo | ConvertFrom-Json).id }
+
+    $estadoIb2 = ""
+    for ($i = 0; $i -lt 20; $i++) {
+        if ($idIb2) {
+            $r = Llamar "GET" "$gateway/transferencias/$idIb2" $cabOperador $null
+            if ($r.Estado -eq 200) { $estadoIb2 = ($r.Cuerpo | ConvertFrom-Json).estado }
+        }
+        if ($estadoIb2 -eq "COMPLETADA" -or $estadoIb2 -eq "REVERSADA") { break }
+        Start-Sleep -Seconds 2
+    }
+    Anotar "El otro banco rechaza y la operacion se revierte" "REVERSADA" $estadoIb2
+
+    $r = Llamar "GET" "$gateway/saldos/$($cuentaA.id)" $cabOperador $null
+    $contable2 = $null
+    if ($r.Estado -eq 200) { $contable2 = [decimal](($r.Cuerpo | ConvertFrom-Json).saldoDisponible) }
+    Anotar "El dinero sigue en la cuenta tras la reversa (1130)" 1130 $contable2
+
+    $cabIb3 = $cabOperador + @{ "Idempotency-Key" = "ib3-$sufijoIb" }
+    $pedidoIb3 = @{ cuentaOrigenId = $cuentaA.id; cciDestino = "99900112345678901234"; monto = [decimal]10.00; moneda = "PEN" } | ConvertTo-Json -Compress
+    $r = Llamar "POST" "$gateway/transferencias-interbancarias" $cabIb3 $pedidoIb3
+    Anotar "Un CCI de nuestro propio banco se rechaza (use transferencia interna)" 400 $r.Estado
+
+    $hoy = (Get-Date).ToUniversalTime().AddHours(-5).ToString("yyyy-MM-dd")
+    $r = Llamar "GET" "$gateway/conciliaciones/interbancarias?fecha=$hoy" $cabOperador $null
+    Anotar "Pedir el reporte de conciliacion de hoy" 200 $r.Estado
+    $diferencias = -1
+    if ($r.Estado -eq 200) { $diferencias = @(($r.Cuerpo | ConvertFrom-Json).diferencias).Count }
+    Anotar "La conciliacion no encuentra diferencias con la camara" 0 $diferencias
+} else {
+    Write-Host "      (No hay cuentas de la prueba anterior: se omiten las pruebas interbancarias)" -ForegroundColor Yellow
 }
 
 $fallos = @($resultados | Where-Object { -not $_ }).Count

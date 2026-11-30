@@ -5,3 +5,6 @@ target/
 *.log
 # Salidas temporales de diagnostico
 error-*.txt
+
+# Registros de los servicios
+logs/

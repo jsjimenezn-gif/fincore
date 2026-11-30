@@ -31,10 +31,18 @@ public final class PlantillasDeNotificacion {
                     agregar(lista, op, op.clienteDestinoId(), "TRANSFERENCIA_RECIBIDA",
                             "Transferencia recibida", "Recibiste " + importe + " en tu cuenta.");
                 }
+                case "INTERBANCARIA" -> agregar(lista, op, op.clienteOrigenId(), "TRANSFERENCIA_INTERBANCARIA_ENVIADA",
+                        "Transferencia a otro banco enviada", "Se enviaron " + importe + " a otra entidad desde tu cuenta.");
+                case "CONVERSION" -> agregar(lista, op, op.clienteOrigenId(), "CONVERSION_REALIZADA",
+                        "Conversión realizada", "Realizaste una conversión de moneda por " + importe + " desde tu cuenta.");
                 default -> {
                     // Tipo de operación que aún no genera avisos.
                 }
             }
+        } else if ("REVERSADA".equals(op.estado())) {
+            String motivo = op.motivo() == null ? "no especificado" : op.motivo();
+            agregar(lista, op, op.clienteOrigenId(), "OPERACION_REVERSADA", "Operación revertida",
+                    "Tu operación de " + importe + " no se concretó y el dinero sigue disponible en tu cuenta. Motivo: " + motivo);
         } else if ("RECHAZADA".equals(op.estado())) {
             // Se avisa a quien pidió la operación: el origen si es cliente; en un depósito, el cliente destino.
             UUID destinatario = op.clienteOrigenId() != null ? op.clienteOrigenId() : op.clienteDestinoId();

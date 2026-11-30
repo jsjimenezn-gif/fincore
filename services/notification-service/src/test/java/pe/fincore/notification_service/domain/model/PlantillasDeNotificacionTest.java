@@ -100,4 +100,33 @@ class PlantillasDeNotificacionTest {
         assertThrows(IllegalArgumentException.class, () -> new OperacionNotificable(EVENTO, "DEPOSITO", null, null, ANA,
                 BigDecimal.TEN, "PEN", null));
     }
+
+    @Test
+    void unaConversionAvisaUnaSolaVezAlClienteDuenoDeLasDosCuentas() {
+        List<Notificacion> avisos = PlantillasDeNotificacion.para(op("CONVERSION", "COMPLETADA", ANA, ANA, "376.50", "PEN", null));
+
+        assertEquals(1, avisos.size());
+        assertEquals("CONVERSION_REALIZADA", avisos.get(0).plantilla());
+        assertTrue(avisos.get(0).mensaje().contains("S/ 376.50"));
+    }
+
+    @Test
+    void unaTransferenciaAOtroBancoCompletadaAvisaAlClienteOrigen() {
+        List<Notificacion> avisos = PlantillasDeNotificacion.para(op("INTERBANCARIA", "COMPLETADA", ANA, null, "50", "PEN", null));
+
+        assertEquals(1, avisos.size());
+        assertEquals("TRANSFERENCIA_INTERBANCARIA_ENVIADA", avisos.get(0).plantilla());
+        assertTrue(avisos.get(0).mensaje().contains("S/ 50.00"));
+    }
+
+    @Test
+    void unaOperacionReversadaAvisaQueElDineroSigueDisponible() {
+        List<Notificacion> avisos = PlantillasDeNotificacion.para(
+                op("INTERBANCARIA", "REVERSADA", ANA, null, "50", "PEN", "Cuenta destino inexistente"));
+
+        assertEquals(1, avisos.size());
+        assertEquals("OPERACION_REVERSADA", avisos.get(0).plantilla());
+        assertTrue(avisos.get(0).mensaje().contains("sigue disponible"));
+        assertTrue(avisos.get(0).mensaje().contains("Cuenta destino inexistente"));
+    }
 }
