@@ -73,4 +73,4 @@ archivo `.env` a partir de `.env.example`. Usuarios de desarrollo: `operador1` (
 - `docs/arquitectura.md`: arquitectura tal como quedó construida y decisiones.
 - `docs/calidad-y-ci.md`: calidad, cobertura, SonarQube y GitHub Actions.
 - `docs/contenedores-y-kubernetes.md`: contenedores, Kubernetes y equivalencias con Azure.
-- `docs/repaso/`: material de estudio para entrevistas (preguntas con respuestas modelo, casuísticas y simulacro).
+- `docs/repaso/`: material de estudio para entrevistas (preguntas con respuestas modelo, casuísticas, simulacro y una guía para aprender Azure).
