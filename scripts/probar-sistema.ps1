@@ -75,6 +75,60 @@ Anotar "Consultar con rol CLIENTE (sin permiso)" 403 $r.Estado
 $r = Llamar "GET" "$customer/clientes/por-documento?tipo=DNI&numero=$dni" $null $null
 Anotar "Llamar directo a customer, sin gateway y sin token" 401 $r.Estado
 
+
+Write-Host ""
+Write-Host "Cuentas (account-service consulta a customer-service con el pase del operador)..." -ForegroundColor Cyan
+$dni2 = [string](Get-Random -Minimum 10000000 -Maximum 99999999)
+$cliente2 = @{ tipoDocumento = "DNI"; numeroDocumento = $dni2; nombres = "Luis"; apellidos = "Rojas Vega"; correo = "luis@correo.pe"; telefono = "912345678" } | ConvertTo-Json -Compress
+$r = Llamar "POST" "$gateway/clientes" $cabOperador $cliente2
+$clienteId = ""
+if ($r.Estado -eq 201) { $clienteId = ($r.Cuerpo | ConvertFrom-Json).id }
+
+$apertura = @{ clienteId = $clienteId; tipo = "AHORRO"; moneda = "PEN" } | ConvertTo-Json -Compress
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $apertura
+Anotar "Abrir una cuenta de ahorro en soles" 201 $r.Estado
+$cuenta = $null
+if ($r.Estado -eq 201) { $cuenta = $r.Cuerpo | ConvertFrom-Json }
+
+$apertura2 = @{ clienteId = $clienteId; tipo = "CORRIENTE"; moneda = "USD" } | ConvertTo-Json -Compress
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $apertura2
+Anotar "Abrir una cuenta corriente en dolares" 201 $r.Estado
+
+$r = Llamar "GET" "$gateway/cuentas?clienteId=$clienteId" $cabOperador $null
+Anotar "Listar las cuentas del cliente" 200 $r.Estado
+
+if ($cuenta) {
+    Write-Host ("      Numero de cuenta: {0}   CCI: {1}" -f $cuenta.numeroCuenta, $cuenta.cci)
+    $r = Llamar "GET" "$gateway/cuentas/por-numero?numero=$($cuenta.numeroCuenta)" $cabOperador $null
+    Anotar "Buscar la cuenta por su numero" 200 $r.Estado
+
+    $r = Llamar "POST" "$gateway/cuentas/$($cuenta.id)/bloquear" $cabOperador (@{ motivo = " " } | ConvertTo-Json -Compress)
+    Anotar "Bloquear sin motivo" 400 $r.Estado
+
+    $r = Llamar "POST" "$gateway/cuentas/$($cuenta.id)/bloquear" $cabOperador (@{ motivo = "Revision interna" } | ConvertTo-Json -Compress)
+    Anotar "Bloquear con motivo" 200 $r.Estado
+
+    $r = Llamar "POST" "$gateway/cuentas/$($cuenta.id)/desbloquear" $cabOperador $null
+    Anotar "Desbloquear la cuenta" 200 $r.Estado
+} else {
+    Write-Host "      (No se pudo abrir la cuenta: se omiten las pruebas que la usan)" -ForegroundColor Yellow
+}
+
+$inexistente = @{ clienteId = [guid]::NewGuid().ToString(); tipo = "AHORRO"; moneda = "PEN" } | ConvertTo-Json -Compress
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $inexistente
+Anotar "Abrir cuenta para un cliente que no existe" 422 $r.Estado
+
+$r = Llamar "POST" "$gateway/clientes/$clienteId/desactivar" $cabOperador $null
+Anotar "Desactivar al cliente" 204 $r.Estado
+$r = Llamar "POST" "$gateway/cuentas" $cabOperador $apertura
+Anotar "Abrir cuenta para un cliente inactivo" 422 $r.Estado
+
+$r = Llamar "GET" "$gateway/cuentas?clienteId=$clienteId" @{ Authorization = "Bearer $tokenCliente" } $null
+Anotar "Consultar cuentas con rol CLIENTE (sin permiso)" 403 $r.Estado
+
+$r = Llamar "GET" "$gateway/cuentas?clienteId=$clienteId" $null $null
+Anotar "Consultar cuentas sin token" 401 $r.Estado
+
 $fallos = @($resultados | Where-Object { -not $_ }).Count
 Write-Host ""
 if ($fallos -eq 0) {

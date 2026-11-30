@@ -19,6 +19,7 @@ public class RutasConfig {
 
     static final String SERVICIO_AUTH = "auth-service";
     static final String SERVICIO_CLIENTES = "customer-service";
+    static final String SERVICIO_CUENTAS = "account-service";
 
     /** Solo el login de auth-service se expone hacia afuera; el resto de sus rutas es interno. */
     @Bean
@@ -34,6 +35,14 @@ public class RutasConfig {
         return route("clientes")
                 .route(RequestPredicates.path("/clientes").or(RequestPredicates.path("/clientes/**")), http())
                 .filter(lb(SERVICIO_CLIENTES))
+                .build();
+    }
+
+    @Bean
+    RouterFunction<ServerResponse> rutaCuentas() {
+        return route("cuentas")
+                .route(RequestPredicates.path("/cuentas").or(RequestPredicates.path("/cuentas/**")), http())
+                .filter(lb(SERVICIO_CUENTAS))
                 .build();
     }
 }

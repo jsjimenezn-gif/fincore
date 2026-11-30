@@ -48,6 +48,7 @@ class GatewayRutasTest {
     private static final RSAKey OTRA_CLAVE = generarClave();
     private static final HttpServer AUTH_FALSO = crearServidorDeAuth();
     private static final HttpServer CLIENTES_FALSO = crearServidorDeClientes();
+    private static final HttpServer CUENTAS_FALSO = crearServidorDeCuentas();
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
@@ -61,6 +62,8 @@ class GatewayRutasTest {
         registro.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", () -> auth);
         registro.add("spring.cloud.discovery.client.simple.instances.customer-service[0].uri",
                 () -> "http://localhost:" + CLIENTES_FALSO.getAddress().getPort());
+        registro.add("spring.cloud.discovery.client.simple.instances.account-service[0].uri",
+                () -> "http://localhost:" + CUENTAS_FALSO.getAddress().getPort());
         registro.add("fincore.seguridad.jwks-uri", () -> auth + "/auth/.well-known/jwks.json");
         registro.add("fincore.seguridad.emisor", () -> EMISOR);
     }
@@ -69,6 +72,7 @@ class GatewayRutasTest {
     static void detenerServidoresFalsos() {
         AUTH_FALSO.stop(0);
         CLIENTES_FALSO.stop(0);
+        CUENTAS_FALSO.stop(0);
     }
 
     // ---------- servidores falsos ----------
@@ -107,6 +111,17 @@ class GatewayRutasTest {
                 String autorizacion = intercambio.getRequestHeaders().getFirst("Authorization");
                 responder(intercambio, 200, "{\"ok\":true,\"authorization\":\"" + autorizacion + "\"}");
             });
+            servidor.start();
+            return servidor;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static HttpServer crearServidorDeCuentas() {
+        try {
+            HttpServer servidor = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+            servidor.createContext("/cuentas", intercambio -> responder(intercambio, 200, "{\"cuentas\":true}"));
             servidor.start();
             return servidor;
         } catch (IOException e) {
@@ -227,5 +242,23 @@ class GatewayRutasTest {
     @Test
     void elEstadoDeSaludEsPublico() throws Exception {
         assertEquals(200, pedir("GET", "/actuator/health", null).statusCode());
+    }
+
+    @Test
+    void unOperadorLlegaAlServicioDeCuentas() throws Exception {
+        HttpResponse<String> respuesta = pedir("GET", "/cuentas/por-numero?numero=000000000001", tokenValido("OPERADOR"));
+
+        assertEquals(200, respuesta.statusCode());
+        assertTrue(respuesta.body().contains("\"cuentas\":true"));
+    }
+
+    @Test
+    void unUsuarioConRolClienteNoPuedeGestionarCuentas() throws Exception {
+        assertEquals(403, pedir("GET", "/cuentas", tokenValido("CLIENTE")).statusCode());
+    }
+
+    @Test
+    void unaPeticionSinTokenACuentasDevuelve401() throws Exception {
+        assertEquals(401, pedir("GET", "/cuentas", null).statusCode());
     }
 }
