@@ -1,3 +1,21 @@
+# Infraestructura y sistema de FinCore.
+#   docker compose up -d                          -> solo PostgreSQL (para ejecutar los servicios como programas locales)
+#   docker compose --profile sistema up -d --build -> PostgreSQL + los 9 servicios en contenedores
+#   docker compose --profile calidad up -d sonarqube -> SonarQube (análisis de calidad)
+
+# Valores comunes de los servicios en contenedores.
+x-servicio: &servicio
+  restart: unless-stopped
+  profiles: ["sistema"]
+  mem_limit: 768m
+
+# Dentro de la red de Docker los servicios se encuentran por su NOMBRE (no por localhost).
+x-entorno-red: &entorno-red
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  FINCORE_SEGURIDAD_JWKSURI: http://auth-service:8081/auth/.well-known/jwks.json
+  FINCORE_SEGURIDAD_JWKS_URI: http://auth-service:8081/auth/.well-known/jwks.json
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
+
 services:
   postgres:
     image: postgres:16
@@ -30,6 +48,203 @@ services:
       - fincore-sonar-data:/opt/sonarqube/data
       - fincore-sonar-extensions:/opt/sonarqube/extensions
       - fincore-sonar-logs:/opt/sonarqube/logs
+
+  discovery-service:
+    <<: *servicio
+    image: fincore/discovery-service:local
+    build: ./services/discovery-service
+    container_name: fincore-discovery-service
+    environment:
+      <<: *entorno-red
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8761/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  auth-service:
+    <<: *servicio
+    image: fincore/auth-service:local
+    build: ./services/auth-service
+    container_name: fincore-auth-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: auth-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  customer-service:
+    <<: *servicio
+    image: fincore/customer-service:local
+    build: ./services/customer-service
+    container_name: fincore-customer-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: customer-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/customer_db
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  account-service:
+    <<: *servicio
+    image: fincore/account-service:local
+    build: ./services/account-service
+    container_name: fincore-account-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: account-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/account_db
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  transaction-service:
+    <<: *servicio
+    image: fincore/transaction-service:local
+    build: ./services/transaction-service
+    container_name: fincore-transaction-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: transaction-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/transaction_db
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8084/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  audit-service:
+    <<: *servicio
+    image: fincore/audit-service:local
+    build: ./services/audit-service
+    container_name: fincore-audit-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: audit-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit_db
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8085/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  notification-service:
+    <<: *servicio
+    image: fincore/notification-service:local
+    build: ./services/notification-service
+    container_name: fincore-notification-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: notification-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
+    ports:
+      - "8086:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8086/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  interbank-service:
+    <<: *servicio
+    image: fincore/interbank-service:local
+    build: ./services/interbank-service
+    container_name: fincore-interbank-service
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: interbank-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/interbank_db
+    ports:
+      - "8087:8087"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8087/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  api-gateway:
+    <<: *servicio
+    image: fincore/api-gateway:local
+    build: ./services/api-gateway
+    container_name: fincore-api-gateway
+    environment:
+      <<: *entorno-red
+      EUREKA_INSTANCE_HOSTNAME: api-gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/liveness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
 
 volumes:
   fincore-pgdata:

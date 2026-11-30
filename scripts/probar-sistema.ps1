@@ -2,8 +2,12 @@
 # Uso, desde la carpeta fincore:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\probar-sistema.ps1
 
+# -SoloGateway: para Kubernetes, donde solo el gateway es accesible desde afuera (los servicios internos no se exponen).
+param([switch]$SoloGateway)
+
 $gateway = "http://localhost:8080"
 $customer = "http://localhost:8082"
+if ($SoloGateway) { $customer = $gateway }
 $resultados = New-Object System.Collections.ArrayList
 
 function Llamar($metodo, $uri, $cabeceras, $cuerpo) {
@@ -244,8 +248,12 @@ if ($cuentaA -and $clienteMarta) {
     $r = Llamar "GET" "$gateway/auditoria?cuentaId=$($cuentaA.id)" $cabOperador $null
     Anotar "Un operador NO puede consultar la auditoria" 403 $r.Estado
 
-    $r = Llamar "POST" "http://localhost:8085/eventos" $null "{}"
-    Anotar "Enviar un evento a auditoria sin la clave interna" 401 $r.Estado
+    if (-not $SoloGateway) {
+        $r = Llamar "POST" "http://localhost:8085/eventos" $null "{}"
+        Anotar "Enviar un evento a auditoria sin la clave interna" 401 $r.Estado
+    } else {
+        Write-Host "      (Se omite la prueba del puerto interno de auditoria: en este modo no se expone)" -ForegroundColor Yellow
+    }
 } else {
     Write-Host "      (No hay cuentas de la prueba anterior: se omiten las pruebas de auditoria)" -ForegroundColor Yellow
 }

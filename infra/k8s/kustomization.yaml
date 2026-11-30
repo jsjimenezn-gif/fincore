@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespace.yaml
+  - 01-configuracion.yaml
+  - 02-secretos-desarrollo.yaml
+  - 03-postgres-init.yaml
+  - 04-postgres.yaml
+  - 10-auth-service.yaml
+  - 11-customer-service.yaml
+  - 12-account-service.yaml
+  - 13-transaction-service.yaml
+  - 14-audit-service.yaml
+  - 15-notification-service.yaml
+  - 16-interbank-service.yaml
+  - 17-api-gateway.yaml
+  - 90-politicas-de-red.yaml

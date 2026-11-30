@@ -1,0 +1,37 @@
+# Por defecto NADIE puede entrar a los pods; luego se permite lo necesario. (Se aplican solo si el cluster tiene un
+# complemento de red que las respete, como Calico o Azure CNI en AKS; si no, Kubernetes las guarda y no las aplica.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: denegar-todo-por-defecto
+  namespace: fincore
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+# Los pods del namespace pueden hablar entre sí.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-dentro-del-namespace
+  namespace: fincore
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# El gateway es la ÚNICA puerta de entrada desde afuera.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-gateway-desde-afuera
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: api-gateway
+  policyTypes: ["Ingress"]
+  ingress:
+    - {}
