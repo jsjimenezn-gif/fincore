@@ -1,21 +1,43 @@
 package pe.fincore.customer_service.domain.model;
 
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 public record Correo(String valor) {
 
-    // Cada parte del dominio (etiqueta) NO puede contener puntos: así la expresión no tiene caminos ambiguos
-    // y se evalúa en tiempo lineal (no hay «retroceso» que un texto malicioso pueda explotar).
-    private static final Pattern FORMATO = Pattern.compile("^[^@\\s]+@[^@\\s.]+(?:\\.[^@\\s.]+)+$");
+    private static final int MAX_LARGO = 120;
 
     public Correo {
         if (valor == null || valor.isBlank()) {
             throw new IllegalArgumentException("El correo es obligatorio");
         }
         valor = valor.trim().toLowerCase(Locale.ROOT);
-        if (valor.length() > 120 || !FORMATO.matcher(valor).matches()) {
+        if (valor.length() > MAX_LARGO || !tieneFormatoValido(valor)) {
             throw new IllegalArgumentException("El correo no tiene un formato válido");
         }
+    }
+
+    /**
+     * Forma válida: «algo@dominio.sufijo», con un solo «@», sin espacios y con un dominio de al menos dos partes
+     * separadas por puntos, ninguna vacía. Se valida a mano (sin expresión regular): se recorre el texto una sola vez,
+     * así que no hay forma de que un texto malicioso lo vuelva lento ni de que agote la memoria.
+     */
+    private static boolean tieneFormatoValido(String correo) {
+        int arroba = correo.indexOf('@');
+        if (arroba < 1 || arroba != correo.lastIndexOf('@')) {
+            return false;
+        }
+        if (correo.chars().anyMatch(Character::isWhitespace)) {
+            return false;
+        }
+        String[] partesDelDominio = correo.substring(arroba + 1).split("\\.", -1);
+        if (partesDelDominio.length < 2) {
+            return false;
+        }
+        for (String parte : partesDelDominio) {
+            if (parte.isEmpty()) {
+                return false;
+            }
+        }
+        return true;
     }
 }

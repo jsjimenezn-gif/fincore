@@ -46,6 +46,6 @@ por ejemplo SonarCloud). Si no existen, el paso de Sonar se omite sin error.
 |---|---|---|---|
 | `java:S4502` CSRF desactivado | `SeguridadConfig` de los 8 servicios con seguridad | Falso positivo, documentado con `// NOSONAR` | La API no usa cookies ni sesión: el token viaja en la cabecera `Authorization`, que un sitio malicioso no puede hacer enviar al navegador |
 | `java:S5804` enumeración de usuarios | `auth-service`, `UserDetailsService` de relleno | Falso positivo, documentado con `// NOSONAR` | Ese bean no autentica a nadie; el login real da la misma respuesta 401 si el usuario no existe o la clave es incorrecta (dos pruebas lo verifican) |
-| `java:S8786` expresión regular con retroceso | `customer-service`, `Correo` | **Corregido** | Se reescribió la expresión para que sea de tiempo lineal y se añadieron pruebas (puntos consecutivos y un texto malicioso) |
+| `java:S8786` y `java:S5998` expresión regular lenta / que puede agotar la pila | `customer-service`, `Correo` | **Corregido: se eliminó la regex** | Un primer intento con otra regex cambió una alarma por otra (S8786 por S5998). La solución definitiva fue validar el formato a mano, recorriendo el texto una sola vez, y se añadieron pruebas (puntos consecutivos y un texto malicioso) |
 
 Regla del equipo: un hallazgo no se silencia sin una razón escrita junto al código; si es real, se corrige.

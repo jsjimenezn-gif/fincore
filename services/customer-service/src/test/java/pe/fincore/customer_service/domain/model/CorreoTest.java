@@ -6,7 +6,7 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CorreoTest {
 
@@ -51,7 +51,10 @@ class CorreoTest {
     void unTextoMalintencionadoSeRechazaRapidoSinColgarElSistema() {
         String ataque = "a@" + "a.".repeat(55);
 
-        assertTimeoutPreemptively(Duration.ofMillis(500),
-                () -> assertThrows(IllegalArgumentException.class, () -> new Correo(ataque)));
+        long inicio = System.nanoTime();
+        assertThrows(IllegalArgumentException.class, () -> new Correo(ataque));
+        long milisegundos = Duration.ofNanos(System.nanoTime() - inicio).toMillis();
+
+        assertTrue(milisegundos < 500, "El rechazo tardó " + milisegundos + " ms: la expresión no es lineal");
     }
 }
