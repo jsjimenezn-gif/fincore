@@ -57,8 +57,10 @@ class GatewayRutasTest {
     @DynamicPropertySource
     static void propiedades(DynamicPropertyRegistry registro) {
         String auth = "http://localhost:" + AUTH_FALSO.getAddress().getPort();
-        registro.add("fincore.rutas.auth-uri", () -> auth);
-        registro.add("fincore.rutas.customer-uri", () -> "http://localhost:" + CLIENTES_FALSO.getAddress().getPort());
+        // El «directorio» de las pruebas: nombre de servicio -> dirección de los servidores falsos.
+        registro.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", () -> auth);
+        registro.add("spring.cloud.discovery.client.simple.instances.customer-service[0].uri",
+                () -> "http://localhost:" + CLIENTES_FALSO.getAddress().getPort());
         registro.add("fincore.seguridad.jwks-uri", () -> auth + "/auth/.well-known/jwks.json");
         registro.add("fincore.seguridad.emisor", () -> EMISOR);
     }

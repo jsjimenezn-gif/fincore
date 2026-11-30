@@ -4,7 +4,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import pe.fincore.customer_service.TestcontainersConfiguration;
+import pe.fincore.customer_service.TokenDePrueba;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -25,6 +28,12 @@ class ClienteEndpointTest {
     @Value("${local.server.port}")
     private int puerto;
 
+    @DynamicPropertySource
+    static void propiedades(DynamicPropertyRegistry registro) {
+        registro.add("fincore.seguridad.jwks-uri", TokenDePrueba::urlJwks);
+        registro.add("fincore.seguridad.emisor", () -> TokenDePrueba.EMISOR);
+    }
+
     private String dniAleatorio() {
         return String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000));
     }
@@ -35,15 +44,22 @@ class ClienteEndpointTest {
                 "correo":"ana@correo.pe","telefono":"987654321"}""".formatted(dni);
     }
 
-    private HttpResponse<String> enviar(String metodo, String ruta, String cuerpo) throws Exception {
+    private HttpResponse<String> enviar(String metodo, String ruta, String cuerpo, String token) throws Exception {
         HttpRequest.BodyPublisher contenido = cuerpo == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(cuerpo);
-        HttpRequest solicitud = HttpRequest.newBuilder(URI.create("http://localhost:" + puerto + ruta))
+        HttpRequest.Builder solicitud = HttpRequest.newBuilder(URI.create("http://localhost:" + puerto + ruta))
                 .header("Content-Type", "application/json")
-                .method(metodo, contenido)
-                .build();
-        return http.send(solicitud, HttpResponse.BodyHandlers.ofString());
+                .method(metodo, contenido);
+        if (token != null) {
+            solicitud.header("Authorization", "Bearer " + token);
+        }
+        return http.send(solicitud.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** Todas las llamadas «normales» se hacen como un operador con token válido. */
+    private HttpResponse<String> enviar(String metodo, String ruta, String cuerpo) throws Exception {
+        return enviar(metodo, ruta, cuerpo, TokenDePrueba.tokenValido("OPERADOR"));
     }
 
     private String registrar(String dni) throws Exception {
@@ -133,5 +149,24 @@ class ClienteEndpointTest {
         HttpResponse<String> respuesta = enviar("PUT", ubicacion + "/contacto",
                 "{\"correo\":\"nuevo@correo.pe\",\"telefono\":\"912345678\"}");
         assertEquals(409, respuesta.statusCode());
+    }
+
+    @Test
+    void sinTokenElServicioDevuelve401AunSiSeLlamaDirectoSinPasarPorElGateway() throws Exception {
+        assertEquals(401, enviar("GET", "/clientes/" + UUID.randomUUID(), null, null).statusCode());
+    }
+
+    @Test
+    void unUsuarioConRolClienteRecibe403() throws Exception {
+        String token = TokenDePrueba.tokenValido("CLIENTE");
+
+        assertEquals(403, enviar("GET", "/clientes/" + UUID.randomUUID(), null, token).statusCode());
+    }
+
+    @Test
+    void unTokenFalsificadoRecibe401() throws Exception {
+        String token = TokenDePrueba.tokenFalsificado("OPERADOR");
+
+        assertEquals(401, enviar("GET", "/clientes/" + UUID.randomUUID(), null, token).statusCode());
     }
 }

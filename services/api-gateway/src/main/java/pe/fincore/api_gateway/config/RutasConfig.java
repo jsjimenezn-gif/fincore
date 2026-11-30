@@ -1,33 +1,39 @@
 package pe.fincore.api_gateway.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.function.RequestPredicates;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
 
-import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
+import static org.springframework.cloud.gateway.server.mvc.filter.LoadBalancerFilterFunctions.lb;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
 
+/**
+ * Cada ruta apunta a un NOMBRE de servicio. El filtro lb() le pregunta a Eureka
+ * en qué dirección está ese servicio en este momento.
+ */
 @Configuration
 public class RutasConfig {
 
+    static final String SERVICIO_AUTH = "auth-service";
+    static final String SERVICIO_CLIENTES = "customer-service";
+
     /** Solo el login de auth-service se expone hacia afuera; el resto de sus rutas es interno. */
     @Bean
-    RouterFunction<ServerResponse> rutaLogin(@Value("${fincore.rutas.auth-uri}") String authUri) {
+    RouterFunction<ServerResponse> rutaLogin() {
         return route("auth-login")
                 .POST("/auth/login", http())
-                .before(uri(authUri))
+                .filter(lb(SERVICIO_AUTH))
                 .build();
     }
 
     @Bean
-    RouterFunction<ServerResponse> rutaClientes(@Value("${fincore.rutas.customer-uri}") String customerUri) {
+    RouterFunction<ServerResponse> rutaClientes() {
         return route("clientes")
                 .route(RequestPredicates.path("/clientes").or(RequestPredicates.path("/clientes/**")), http())
-                .before(uri(customerUri))
+                .filter(lb(SERVICIO_CLIENTES))
                 .build();
     }
 }
