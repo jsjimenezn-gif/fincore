@@ -9,6 +9,10 @@
 | Pruebas de arquitectura (ArchUnit) | Dentro de las pruebas normales | El dominio no depende de Spring, de la base de datos ni de otras capas |
 | Análisis estático (SonarQube) | `scripts\analizar-calidad.ps1` | Errores, vulnerabilidades, puntos sensibles de seguridad y código difícil de mantener |
 | Integración continua (GitHub Actions) | Al subir código o abrir un Pull Request a `main` | Que nada que falle llegue a la rama principal |
+| Vulnerabilidades en las imágenes (Trivy) | Trabajo `imagen (<servicio>)` del CI | Falla si una imagen tiene una vulnerabilidad CRÍTICA que ya tiene arreglo |
+| Secretos en el código (gitleaks) | Trabajo `secretos en el código` del CI | Que no se suba por error una clave, token o contraseña (revisa todo el historial) |
+| Manifiestos de Kubernetes (kubeconform) | Trabajo `manifiestos de Kubernetes` del CI | Que cada recurso sea válido según el esquema oficial, no solo que se pueda armar |
+| Prueba de punta a punta | Trabajo `prueba de punta a punta (Compose)` del CI, o `scripts\probar-sistema.ps1` | Que el sistema completo funcione a través del gateway |
 | Actualización de dependencias (Dependabot) | Automático, cada semana | Que las librerías no queden con vulnerabilidades conocidas |
 
 ## Cómo se usa en el día a día
@@ -23,7 +27,8 @@
 Settings > Branches > Add branch protection rule, para la rama `main`:
 
 - Marcar **Require a pull request before merging**.
-- Marcar **Require status checks to pass before merging** y elegir las nueve comprobaciones `build (<servicio>)`.
+- Marcar **Require status checks to pass before merging** y elegir las nueve comprobaciones `build (<servicio>)`, además de
+  `secretos en el código (gitleaks)`, `manifiestos de Kubernetes` y `prueba de punta a punta (Compose)`.
 - Marcar **Require branches to be up to date before merging**.
 
 Con eso, nadie (tampoco el dueño del repositorio) puede dejar en `main` un cambio que no compile o no pase las pruebas.
@@ -38,7 +43,8 @@ por ejemplo SonarCloud). Si no existen, el paso de Sonar se omite sin error.
 
 - SonarQube corre en local solo para desarrollo: usa una base de datos interna y se pierde si se borra su volumen.
 - El umbral de cobertura (60 %) es un punto de partida; conviene subirlo con el tiempo.
-- Falta un análisis de dependencias vulnerables dentro del propio flujo (hoy lo cubre Dependabot).
+- Las librerías vulnerables se detectan con Dependabot y con Trivy (que también revisa las del `.jar` dentro de la imagen).
+- Las acciones de GitHub están fijadas por su huella (SHA); Dependabot propone las actualizaciones.
 
 ## Hallazgos de SonarQube ya revisados (primer análisis)
 

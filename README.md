@@ -49,6 +49,27 @@ Se ejecutan con `powershell -ExecutionPolicy Bypass -File .\scripts\<archivo>`. 
 archivo `.env` a partir de `.env.example`. Usuarios de desarrollo: `operador1` (OPERADOR), `cliente1` (CLIENTE) y `auditor1`
 (AUDITOR), todos con la clave `Clave-123` (solo para desarrollo).
 
+### Claves y perfil `dev`
+
+Los tres modos de ejecución activan el perfil **`dev`**: claves de desarrollo conocidas, los usuarios de prueba y una clave de
+firma de tokens temporal. **Sin ese perfil, cada servicio exige sus claves y no arranca si falta alguna** (así nunca se usa
+por error una clave pública fuera de tu computadora):
+
+| Variable | Quién la usa |
+|---|---|
+| `AUTH_DB_PASSWORD`, `CUSTOMER_DB_PASSWORD`, `ACCOUNT_DB_PASSWORD`, `TRANSACTION_DB_PASSWORD`, `AUDIT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `INTERBANK_DB_PASSWORD` | La clave de la base de cada servicio |
+| `CLAVE_INTERNA` | audit, notification, interbank y transaction (llamadas internas) |
+| `FINCORE_JWT_CLAVE_PRIVADA` | auth-service: clave RSA de firma en formato PEM (PKCS#8). Opcional: `FINCORE_JWT_CLAVE_PUBLICA_ANTERIOR` para rotarla |
+
+
+## Observabilidad
+
+- **Métricas:** cada servicio interno publica `/actuator/prometheus` (el gateway no, porque es público).
+- **Trazas:** OpenTelemetry. Cada línea del registro lleva `traceId` y `spanId`, y el `traceId` viaja entre servicios, así que
+  una operación se puede seguir de punta a punta. Se envían a un colector solo si se configura
+  `management.opentelemetry.tracing.export.otlp.endpoint`.
+- **Registros en JSON** (formato ECS) en Kubernetes, listos para Azure Monitor / Log Analytics.
+
 ## Calidad
 
 - **475 pruebas automáticas** en 9 servicios: unitarias, de integración con PostgreSQL real (Testcontainers), de API, de
@@ -56,8 +77,9 @@ archivo `.env` a partir de `.env.example`. Usuarios de desarrollo: `operador1` (
 - Cobertura de líneas entre **88 % y 97 %** en los servicios con lógica (JaCoCo exige un mínimo del 60 %); el directorio de
   servicios solo contiene la clase principal.
 - **SonarQube:** puerta de calidad aprobada, 0 bugs, 0 vulnerabilidades. Los falsos positivos están justificados junto al código.
-- **GitHub Actions** (`.github/workflows/ci.yml`): compila y prueba los 9 servicios, construye las 9 imágenes y comprueba los
-  manifiestos de Kubernetes. Se ejecuta al subir el repositorio a GitHub.
+- **GitHub Actions** (`.github/workflows/ci.yml`): compila y prueba los 9 servicios, construye las 9 imágenes y las revisa
+  con Trivy, busca secretos en el historial (gitleaks), valida los manifiestos de Kubernetes (kubeconform) y ejecuta la prueba
+  de punta a punta con Docker Compose. Se ejecuta al subir el repositorio a GitHub.
 
 ## Qué es real y qué es simulado
 
@@ -66,10 +88,11 @@ archivo `.env` a partir de `.env.example`. Usuarios de desarrollo: `operador1` (
 | Libro contable, saldos, idempotencia, concurrencia, límites | La cámara interbancaria (reglas de ejemplo) |
 | Seguridad con tokens JWT y roles | El tipo de cambio (valor de referencia fijo y margen del 0.8 %) |
 | Outbox, saga, conciliación | El envío de correos (queda en base de datos y en el registro) |
-| Imágenes, Compose y Kubernetes locales | El despliegue en Azure (solo documentado, ver `docs/contenedores-y-kubernetes.md`) |
+| Imágenes, Compose y Kubernetes locales | El despliegue en Azure (solo documentado, ver `docs/despliegue-azure.md`) |
 
 ## Documentación
 
 - `docs/arquitectura.md`: arquitectura tal como quedó construida y decisiones.
 - `docs/calidad-y-ci.md`: calidad, cobertura, SonarQube y GitHub Actions.
 - `docs/contenedores-y-kubernetes.md`: contenedores, Kubernetes y equivalencias con Azure.
+- `docs/despliegue-azure.md`: cómo se desplegaría en Azure paso a paso, cuánto costaría y cómo borrarlo todo (sin desplegar).

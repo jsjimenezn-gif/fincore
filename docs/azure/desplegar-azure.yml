@@ -1,0 +1,65 @@
+# EJEMPLO, SIN ACTIVAR. Este archivo está en docs/ a propósito: GitHub solo ejecuta los flujos que viven en
+# .github/workflows/. Para activarlo, sigue docs/despliegue-azure.md (sección «Despliegue automático») y cópialo a
+# .github/workflows/desplegar-azure.yml. Aun así, solo se ejecuta A MANO (workflow_dispatch) y si la variable del
+# repositorio AZURE_DESPLIEGUE_HABILITADO vale "true".
+#
+# Inicia sesión en Azure con OIDC: GitHub entrega un token de corta duración y Azure confía en él gracias a una
+# «credencial federada». No se guarda ninguna contraseña de Azure en GitHub.
+name: Desplegar en Azure (Container Apps)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Etiqueta de las imágenes (por ejemplo, el SHA corto del commit)"
+        required: false
+
+permissions:
+  id-token: write   # necesario para pedir el token OIDC
+  contents: read
+
+concurrency:
+  group: desplegar-azure
+  cancel-in-progress: false
+
+env:
+  # Variables del repositorio (Settings > Secrets and variables > Actions > Variables). No son secretas.
+  GRUPO: ${{ vars.AZURE_GRUPO }}            # por ejemplo rg-fincore-lab
+  REGISTRO: ${{ vars.AZURE_ACR }}           # por ejemplo fincorejsj (sin .azurecr.io)
+  VERSION: ${{ inputs.version || github.sha }}
+
+jobs:
+  desplegar:
+    if: ${{ vars.AZURE_DESPLIEGUE_HABILITADO == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # El ambiente «azure» permite exigir una aprobación manual antes de desplegar (Settings > Environments).
+    environment: azure
+    strategy:
+      max-parallel: 3
+      matrix:
+        servicio: [auth-service, customer-service, account-service, transaction-service,
+                   audit-service, notification-service, interbank-service, api-gateway]
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Iniciar sesión en Azure (OIDC, sin contraseñas)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # ACR construye la imagen en la nube con el mismo Dockerfile (no hace falta Docker en el robot).
+      - name: Construir y publicar la imagen en Azure Container Registry
+        run: |
+          az acr build --registry "$REGISTRO" \
+            --image "${{ matrix.servicio }}:$VERSION" \
+            "services/${{ matrix.servicio }}"
+
+      # Cambia la imagen de la Container App: Azure crea una revisión nueva y le pasa el tráfico cuando está sana.
+      - name: Actualizar la Container App
+        run: |
+          az containerapp update --name "${{ matrix.servicio }}" --resource-group "$GRUPO" \
+            --image "$REGISTRO.azurecr.io/${{ matrix.servicio }}:$VERSION"
