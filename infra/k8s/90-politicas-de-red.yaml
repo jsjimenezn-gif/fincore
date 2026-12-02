@@ -1,5 +1,13 @@
-# Por defecto NADIE puede entrar a los pods; luego se permite lo necesario. (Se aplican solo si el cluster tiene un
-# complemento de red que las respete, como Calico o Azure CNI en AKS; si no, Kubernetes las guarda y no las aplica.)
+# Red de FinCore: por defecto NADIE puede entrar a un pod; luego cada servicio abre la puerta SOLO a quien lo necesita.
+# (Se aplican solo si el cluster tiene un complemento de red que las respete, como Calico o Azure CNI en AKS; en el
+# Kubernetes de Docker Desktop se guardan pero no se aplican.)
+#
+#   desde afuera ──> api-gateway ──> auth, customer, account, transaction, audit, notification
+#   account-service ──> customer-service          transaction-service ──> account, audit, notification, interbank
+#   todos los servicios ──> auth-service (para bajar las claves públicas del JWKS)
+#   servicios con base de datos ──> postgres
+#
+# Las sondas de salud las hace el propio nodo (kubelet) y no se ven afectadas por estas reglas.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -9,24 +17,11 @@ spec:
   podSelector: {}
   policyTypes: ["Ingress"]
 ---
-# Los pods del namespace pueden hablar entre sí.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: permitir-dentro-del-namespace
-  namespace: fincore
-spec:
-  podSelector: {}
-  policyTypes: ["Ingress"]
-  ingress:
-    - from:
-        - podSelector: {}
----
 # El gateway es la ÚNICA puerta de entrada desde afuera.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: permitir-gateway-desde-afuera
+  name: gateway-desde-afuera
   namespace: fincore
 spec:
   podSelector:
@@ -34,4 +29,167 @@ spec:
       app: api-gateway
   policyTypes: ["Ingress"]
   ingress:
-    - {}
+    - ports:
+        - port: 8080
+---
+# auth-service: el gateway reenvía el login y todos los servicios descargan las claves públicas para validar tokens.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: auth-desde-servicios
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: auth-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api-gateway, customer-service, account-service, transaction-service,
+                         audit-service, notification-service, interbank-service]
+      ports:
+        - port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: customer-desde-gateway-y-account
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: customer-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api-gateway, account-service]
+      ports:
+        - port: 8082
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: account-desde-gateway-y-transaction
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: account-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api-gateway, transaction-service]
+      ports:
+        - port: 8083
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: transaction-desde-gateway
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: transaction-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api-gateway
+      ports:
+        - port: 8084
+---
+# audit y notification: consultas desde el gateway y avisos del Outbox de transaction-service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: audit-desde-gateway-y-transaction
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: audit-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api-gateway, transaction-service]
+      ports:
+        - port: 8085
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: notification-desde-gateway-y-transaction
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: notification-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [api-gateway, transaction-service]
+      ports:
+        - port: 8086
+---
+# La cámara interbancaria simulada solo recibe órdenes de transaction-service (no pasa por el gateway).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: interbank-desde-transaction
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: interbank-service
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: transaction-service
+      ports:
+        - port: 8087
+---
+# PostgreSQL: solo los servicios que tienen base de datos (el gateway, por ejemplo, no puede llegar a ella).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-desde-servicios-con-base
+  namespace: fincore
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [auth-service, customer-service, account-service, transaction-service,
+                         audit-service, notification-service, interbank-service]
+      ports:
+        - port: 5432

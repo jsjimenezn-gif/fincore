@@ -1,7 +1,6 @@
 package pe.fincore.auth_service.infrastructure.controllers;
 
 import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.RSAKey;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,14 +13,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class JwksController {
 
-    private final RSAKey claveJwt;
+    private final JWKSet clavesPublicas;
 
-    public JwksController(RSAKey claveJwt) {
-        this.claveJwt = claveJwt;
+    public JwksController(JWKSet clavesPublicas) {
+        this.clavesPublicas = clavesPublicas;
     }
 
+    /** La clave actual y, durante una rotación, la anterior. Nunca la parte privada. */
     @GetMapping(value = "/auth/.well-known/jwks.json", produces = MediaType.APPLICATION_JSON_VALUE)
     public String claves() {
-        return new JWKSet(claveJwt.toPublicJWK()).toString();
+        return clavesPublicas.toPublicJWKSet().toString();
     }
 }

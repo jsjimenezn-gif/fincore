@@ -9,10 +9,14 @@ x-servicio: &servicio
   profiles: ["sistema"]
   mem_limit: 768m
 
+# Los puertos se publican SOLO en esta computadora (127.0.0.1), no en la red local (wifi, oficina).
+
 # Dentro de la red de Docker los servicios se encuentran por su NOMBRE (no por localhost).
 x-entorno-red: &entorno-red
+  # Perfil de desarrollo: claves de desarrollo conocidas, usuarios de prueba y clave de firma temporal.
+  # Sin este perfil los servicios exigen sus claves (variables *_DB_PASSWORD, CLAVE_INTERNA, FINCORE_JWT_CLAVE_PRIVADA).
+  SPRING_PROFILES_ACTIVE: dev
   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-service:8761/eureka/
-  FINCORE_SEGURIDAD_JWKSURI: http://auth-service:8081/auth/.well-known/jwks.json
   FINCORE_SEGURIDAD_JWKS_URI: http://auth-service:8081/auth/.well-known/jwks.json
   JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70"
 
@@ -24,7 +28,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - fincore-pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
@@ -43,7 +47,7 @@ services:
       # Solo desarrollo: evita que falle el arranque si Docker no tiene configurada la memoria virtual que pide Elasticsearch.
       SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - fincore-sonar-data:/opt/sonarqube/data
       - fincore-sonar-extensions:/opt/sonarqube/extensions
@@ -57,7 +61,7 @@ services:
     environment:
       <<: *entorno-red
     ports:
-      - "8761:8761"
+      - "127.0.0.1:8761:8761"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8761/actuator/health/liveness || exit 1"]
       interval: 10s
@@ -75,7 +79,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: auth-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auth_db
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,7 +102,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: customer-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/customer_db
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,7 +125,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: account-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/account_db
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     depends_on:
       postgres:
         condition: service_healthy
@@ -144,7 +148,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: transaction-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/transaction_db
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     depends_on:
       postgres:
         condition: service_healthy
@@ -167,7 +171,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: audit-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/audit_db
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     depends_on:
       postgres:
         condition: service_healthy
@@ -190,7 +194,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: notification-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     depends_on:
       postgres:
         condition: service_healthy
@@ -213,7 +217,7 @@ services:
       EUREKA_INSTANCE_HOSTNAME: interbank-service
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/interbank_db
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     depends_on:
       postgres:
         condition: service_healthy
@@ -235,7 +239,7 @@ services:
       <<: *entorno-red
       EUREKA_INSTANCE_HOSTNAME: api-gateway
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       discovery-service:
         condition: service_healthy
