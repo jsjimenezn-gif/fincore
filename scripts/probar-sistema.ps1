@@ -396,4 +396,6 @@ if ($fallos -eq 0) {
     Write-Host "TODO CORRECTO: $($resultados.Count) de $($resultados.Count) pruebas pasaron." -ForegroundColor Green
 } else {
     Write-Host "$fallos de $($resultados.Count) pruebas fallaron. Copia las lineas FALLO y pegalas en el chat." -ForegroundColor Red
+    # Codigo de salida distinto de 0: asi el CI (GitHub Actions) marca la prueba como fallida.
+    exit 1
 }

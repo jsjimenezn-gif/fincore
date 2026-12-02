@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 target/
 .idea/
 .vscode/
@@ -14,3 +16,12 @@ logs/
 
 # Material de estudio PERSONAL (no se publica)
 docs/repaso/
+
+# Claves y certificados (nunca al repositorio; en Azure viven en Key Vault)
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Archivos que genera el análisis de SonarQube en cada servicio
+services/*/.sonar/
