@@ -27,7 +27,7 @@ public class SeguridadConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(reglas -> reglas
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         // Lo usan solo los demás servicios; lo protege la clave interna (se revisa en el controlador).
                         .requestMatchers("/envios", "/envios/**").permitAll()
                         .anyRequest().denyAll())
