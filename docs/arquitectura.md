@@ -64,7 +64,11 @@ si un destino falla, reintenta con esperas de 2, 4, 8… hasta 60 s y, tras 10 i
 menos una vez**: los destinos reconocen los avisos repetidos por su identificador.
 
 ## 4. Seguridad
-- Tokens JWT firmados con RS256 (15 minutos). Las claves públicas se publican en un punto estándar (JWKS).
+- Tokens JWT firmados con RS256 (15 minutos). Las claves públicas se publican en un punto estándar (JWKS). La clave de firma
+  llega por `FINCORE_JWT_CLAVE_PRIVADA` (en Azure, desde Key Vault); el JWKS puede publicar también la anterior para rotarla.
+  Solo el perfil `dev` genera una clave temporal.
+- Sin perfil `dev`, ningún servicio tiene claves por defecto: si falta una, no arranca.
+- El gateway limita los intentos de inicio de sesión por dirección IP (10 por minuto; responde 429 con `Retry-After`).
 - El gateway **y** cada servicio verifican el token (defensa en capas). Roles: OPERADOR, CLIENTE, AUDITOR.
 - Inicio de sesión: BCrypt, bloqueo tras 5 intentos fallidos durante 15 minutos (429 con `Retry-After`), misma respuesta si el
   usuario no existe o la clave es incorrecta.
@@ -95,9 +99,10 @@ solo lectura, políticas de red, claves en `Secret`). En Kubernetes se prescinde
 | Auditoría en Cosmos DB | Auditoría en PostgreSQL con disparadores | Recorte de alcance |
 | Despliegue en AKS | Kubernetes local; Azure solo documentado | Recorte de alcance |
 | Cliente opera sus propias cuentas | Solo operadores mueven dinero | Exige verificar que la cuenta es suya |
-| Métricas y trazas distribuidas | Solo salud y registros | Recorte de alcance |
+| Métricas y trazas distribuidas | Métricas Prometheus y trazas OpenTelemetry en el código; colector y paneles solo documentados | Sin nube no hay dónde verlas |
 
 ## 9. Deuda técnica conocida
-Tokens de renovación (refresh tokens); las claves RSA se generan al arrancar (en producción: Key Vault); segundo factor;
+Tokens de renovación (refresh tokens); segundo factor;
 cumplimiento completo de la Ley 29733 y del SPLAFT (solo diseñados); verificación de saldos al desactivar un cliente (hoy es
-provisional); observabilidad completa; autoescalado; despliegue real en la nube.
+provisional); paneles y alertas de observabilidad; autoescalado; despliegue real en la nube (proceso descrito en
+`docs/despliegue-azure.md`).

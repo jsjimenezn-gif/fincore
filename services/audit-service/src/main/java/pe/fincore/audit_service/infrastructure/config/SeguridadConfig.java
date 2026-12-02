@@ -28,7 +28,7 @@ public class SeguridadConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(reglas -> reglas
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         // Este punto lo usan los demás servicios (no las personas): lo protege la clave interna.
                         .requestMatchers(HttpMethod.POST, "/eventos").permitAll()
                         .requestMatchers("/auditoria", "/auditoria/**").hasRole("AUDITOR")

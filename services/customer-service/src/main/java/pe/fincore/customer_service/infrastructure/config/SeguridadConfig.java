@@ -31,7 +31,7 @@ public class SeguridadConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(reglas -> reglas
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers("/clientes", "/clientes/**").hasRole("OPERADOR")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(servidor -> servidor

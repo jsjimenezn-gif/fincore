@@ -10,6 +10,8 @@
 
 **Nunca dos a la vez**: usan los mismos puertos y la misma memoria. Detén una antes de encender otra.
 
+En Compose los puertos se publican solo en `127.0.0.1`: se llega a ellos desde tu computadora, pero no desde otra de la misma red.
+
 ## Cómo está empaquetado cada servicio (Dockerfile)
 
 - **Dos etapas.** La primera compila con Maven y el JDK completo; la segunda solo lleva el JRE y el `.jar`. La imagen final es más pequeña y no incluye herramientas de compilación que un atacante podría aprovechar.
@@ -23,12 +25,16 @@
 | Eureka | **Se elimina** | Kubernetes ya tiene directorio de servicios (cada servicio se encuentra por su nombre). Mantener Eureka sería duplicar |
 | Salud | Sondas `startup`, `liveness` y `readiness` sobre `/actuator/health/...` | `liveness`: ¿sigue vivo? (si no, se reinicia). `readiness`: ¿puede atender? (si no, no recibe tráfico). En los servicios con base de datos, estar listo incluye poder hablar con ella |
 | Seguridad del pod | Sin root, sistema de archivos de solo lectura, sin privilegios adicionales, sin token del API de Kubernetes | Reduce el daño si alguien vulnera un servicio |
-| Red | Por defecto nadie entra; el gateway es la única puerta desde afuera | Los demás servicios no son accesibles desde fuera |
+| Red | Por defecto nadie entra; el gateway es la única puerta desde afuera, y cada servicio solo acepta a quien lo llama (por ejemplo, PostgreSQL solo a los servicios con base de datos y la cámara interbancaria solo a transaction-service) | Si alguien vulnera un servicio, no puede saltar a cualquier otro |
+| Perfil | `SPRING_PROFILES_ACTIVE=dev` en Compose y en el Kubernetes local | Usuarios de prueba y clave de firma temporal; en Azure no se activa |
+| Registros | JSON (ECS) en Kubernetes | Listos para buscarlos en Log Analytics |
 | Claves | `Secret` (solo desarrollo local) | En Azure vendrían de Key Vault |
 | Recursos | `requests` y `limits` de memoria | Para que Kubernetes ubique bien los pods y un servicio defectuoso no consuma toda la memoria |
 | Arranque | Los servicios con base de datos esperan a PostgreSQL (`initContainer`) | Evitan reinicios innecesarios al arrancar |
 
 ## Cómo sería en Azure (AKS): documentado, no desplegado
+
+El proceso completo (comandos, costos y cómo borrar todo) está en [`despliegue-azure.md`](despliegue-azure.md).
 
 | Pieza local | Equivalente en Azure |
 |---|---|
@@ -43,7 +49,7 @@
 | Registros en archivos | **Azure Monitor / Log Analytics** y **Application Insights** (métricas, trazas) |
 | Políticas de red | Calico o Azure CNI con políticas de red activadas |
 
-**Qué faltaría para producción** (fuera del alcance de este proyecto): varias réplicas y autoescalado (HPA), `PodDisruptionBudget`, TLS entre servicios, rotación de claves, copias de seguridad y pruebas de recuperación, observabilidad completa (métricas y trazas distribuidas), y revisión de seguridad independiente.
+**Qué faltaría para producción** (fuera del alcance de este proyecto): varias réplicas y autoescalado (HPA), `PodDisruptionBudget`, TLS entre servicios, copias de seguridad y pruebas de recuperación, paneles y alertas de observabilidad, y revisión de seguridad independiente.
 
 ## Pasos para probar en tu computadora
 

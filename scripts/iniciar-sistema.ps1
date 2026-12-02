@@ -30,9 +30,11 @@ function Esperar-Puerto($puerto, $nombre) {
 # Cada servicio, ademas de mostrarse en su ventana, guarda su registro en logs\<servicio>.log (se sobrescribe en cada inicio).
 New-Item -ItemType Directory -Force -Path "$raiz\logs" | Out-Null
 
-function Abrir-Servicio($nombre, $carpeta, $extra) {
+# Todos arrancan con el perfil "dev": claves de desarrollo, usuarios de prueba y clave de firma temporal.
+# Sin ese perfil los servicios exigen sus claves de verdad y no arrancan (es a proposito).
+function Abrir-Servicio($nombre, $carpeta) {
     $registro = "$raiz\logs\$nombre.log"
-    $comando = "`$host.UI.RawUI.WindowTitle='$nombre'; cd '$raiz\services\$carpeta'; .\mvnw.cmd spring-boot:run $extra 2>&1 | Tee-Object -FilePath '$registro'"
+    $comando = "`$host.UI.RawUI.WindowTitle='$nombre'; cd '$raiz\services\$carpeta'; .\mvnw.cmd spring-boot:run '-Dspring-boot.run.profiles=dev' 2>&1 | Tee-Object -FilePath '$registro'"
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "`"$comando`""
 }
 
@@ -70,17 +72,17 @@ if ($listo) {
 }
 
 Write-Host "2/4 Directorio (Eureka)..." -ForegroundColor Cyan
-Abrir-Servicio "discovery-service" "discovery-service" ""
+Abrir-Servicio "discovery-service" "discovery-service"
 if (-not (Esperar-Puerto 8761 "discovery-service")) { exit 1 }
 
 Write-Host "3/4 Auth, Customer, Account, Transaction, Audit, Notification e Interbank..." -ForegroundColor Cyan
-Abrir-Servicio "auth-service" "auth-service" "'-Dspring-boot.run.profiles=dev'"
-Abrir-Servicio "customer-service" "customer-service" ""
-Abrir-Servicio "account-service" "account-service" ""
-Abrir-Servicio "transaction-service" "transaction-service" ""
-Abrir-Servicio "audit-service" "audit-service" ""
-Abrir-Servicio "notification-service" "notification-service" ""
-Abrir-Servicio "interbank-service" "interbank-service" ""
+Abrir-Servicio "auth-service" "auth-service"
+Abrir-Servicio "customer-service" "customer-service"
+Abrir-Servicio "account-service" "account-service"
+Abrir-Servicio "transaction-service" "transaction-service"
+Abrir-Servicio "audit-service" "audit-service"
+Abrir-Servicio "notification-service" "notification-service"
+Abrir-Servicio "interbank-service" "interbank-service"
 if (-not (Esperar-Puerto 8081 "auth-service")) { exit 1 }
 if (-not (Esperar-Puerto 8082 "customer-service")) { exit 1 }
 if (-not (Esperar-Puerto 8083 "account-service")) { exit 1 }
@@ -90,7 +92,7 @@ if (-not (Esperar-Puerto 8086 "notification-service")) { exit 1 }
 if (-not (Esperar-Puerto 8087 "interbank-service")) { exit 1 }
 
 Write-Host "4/4 Gateway..." -ForegroundColor Cyan
-Abrir-Servicio "api-gateway" "api-gateway" ""
+Abrir-Servicio "api-gateway" "api-gateway"
 if (-not (Esperar-Puerto 8080 "api-gateway")) { exit 1 }
 
 Write-Host ""
