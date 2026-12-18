@@ -1,0 +1,84 @@
+# Despliegue continuo (CD) de FinCore en Azure Container Apps, adaptado al laboratorio real de la bitácora
+# (docs/azure/bitacora/README.md, etapa 7). Plantilla general con los 8 servicios: docs/azure/desplegar-azure.yml.
+#
+# - Inicia sesión en Azure con OIDC: GitHub entrega un token de pocos minutos y Azure confía en él gracias a la
+#   credencial federada de «gh-fincore-despliegue». En GitHub no se guarda ninguna contraseña de Azure.
+# - Se detiene antes de tocar Azure hasta que alguien apruebe el ambiente «azure» (Settings > Environments).
+# - Construye la imagen en el robot de GitHub con Docker (las tareas de ACR, «az acr build», no están disponibles
+#   en la suscripción de prueba) y la sube al registro con una etiqueta igual al SHA del commit.
+# - Actualiza la Container App: Azure crea una revisión nueva y le pasa el tráfico cuando arranca sana; si falla,
+#   la revisión anterior sigue atendiendo.
+#
+# Solo se ejecuta si la variable del repositorio AZURE_DESPLIEGUE_HABILITADO vale "true".
+name: Desplegar en Azure (Container Apps)
+
+on:
+  # Al subir cambios de estos dos servicios a la rama del laboratorio.
+  push:
+    branches: [azure/despliegue]
+    paths:
+      - "services/auth-service/**"
+      - "services/api-gateway/**"
+      - ".github/workflows/desplegar-azure.yml"
+  # A mano, desde la pestaña Actions (GitHub solo muestra el botón cuando este archivo está en main).
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # para pedir el token OIDC
+  contents: read
+
+# Nunca dos despliegues a la vez; el que llega espera en vez de cancelar al que está a medias.
+concurrency:
+  group: desplegar-azure
+  cancel-in-progress: false
+
+env:
+  # Variables del repositorio (Settings > Secrets and variables > Actions > Variables). No son secretas.
+  GRUPO: ${{ vars.AZURE_GRUPO }}         # rg-fincore-dev
+  REGISTRO: ${{ vars.AZURE_ACR }}        # acrfincorejs01 (sin .azurecr.io)
+  VERSION: ${{ github.sha }}
+
+jobs:
+  desplegar:
+    name: desplegar (${{ matrix.servicio }})
+    if: ${{ vars.AZURE_DESPLIEGUE_HABILITADO == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: azure
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio: [auth-service, api-gateway]
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Iniciar sesión en Azure (OIDC, sin contraseñas)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Docker queda autenticado contra el registro con la misma identidad del robot (rol AcrPush).
+      - name: Entrar al registro de imágenes
+        run: az acr login --name "$REGISTRO"
+
+      - name: Preparar Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Construir y publicar la imagen
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: services/${{ matrix.servicio }}
+          push: true
+          tags: ${{ env.REGISTRO }}.azurecr.io/${{ matrix.servicio }}:${{ env.VERSION }}
+          cache-from: type=gha,scope=${{ matrix.servicio }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.servicio }}
+
+      # Cambiar la imagen crea una revisión nueva; las variables y secretos de la app se conservan.
+      - name: Actualizar la Container App
+        run: |
+          az containerapp update --name "${{ matrix.servicio }}" --resource-group "$GRUPO" \
+            --image "$REGISTRO.azurecr.io/${{ matrix.servicio }}:$VERSION" \
+            --query "properties.latestRevisionName" -o tsv
