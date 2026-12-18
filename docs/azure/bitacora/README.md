@@ -18,8 +18,8 @@ y capturas del portal. Sirve de evidencia de que el proceso se entendió y se hi
 | 2. Grupo de recursos y alerta de gasto | ✅ Hecha | 2026-12-11 |
 | 3. Registro de imágenes (ACR) | ✅ Hecha (auth-service y api-gateway subidos) | 2026-12-11 |
 | 4. PostgreSQL Flexible Server | ✅ Hecha (servidor en Central US + base auth_db) | 2026-12-11 |
-| 5. Key Vault e identidad administrada | ⏳ Pendiente | |
-| 6. Container Apps y prueba de punta a punta | ⏳ Pendiente | |
+| 5. Key Vault e identidad administrada | ✅ Hecha (2 secretos + identidad id-fincore con 2 roles) | 2026-12-14 |
+| 6. Container Apps y prueba de punta a punta | ✅ Hecho (login real desde Internet) | 2026-12-18 |
 | 7. Despliegue automático con GitHub Actions | ⏳ Pendiente | |
 | 8. Borrado de todo | ⏳ Pendiente | |
 
@@ -365,6 +365,305 @@ Las tablas **no** se crean a mano: Flyway las crea al arrancar `auth-service`, i
 Pendiente de seguridad: borrar la regla de firewall con la IP de la PC cuando ya no haga falta entrar desde casa.
 
 📸 `capturas/10-auth-db-creada.png`
+
+---
+
+## Etapa 5. Key Vault (caja fuerte de secretos)
+
+**Costo:** prácticamente 0 (se cobra por operación, ~0,03 USD cada 10 000 lecturas).
+
+**Qué es:** guarda contraseñas y claves fuera del código. FinCore leerá de aquí la contraseña de `auth_user` y la clave
+de firma JWT; ningún archivo del repositorio las contiene.
+
+### 5.1 Crear el almacén (desde el portal)
+
+*Almacenes de claves* → **+ Crear**:
+
+| Campo | Valor | Por qué |
+|-------|-------|---------|
+| Nombre | `kv-fincore-js01` | Único en el mundo |
+| Región | Central US | Junto a la base y a los futuros Container Apps |
+| Plan | Estándar | Premium (claves en hardware) no hace falta |
+| Retención de eliminados | 7 días | "Papelera" mínima |
+| Protección de purga | Deshabilitada | Para poder borrar del todo al terminar la práctica |
+| Modelo de permisos | **RBAC** (control de acceso basado en rol) | El moderno; nadie lee secretos sin un rol explícito |
+| Redes | Público, todas las redes | En producción: red privada |
+
+Comprobación (solo lectura):
+
+```powershell
+az keyvault show -n kv-fincore-js01 --query "{region:location, sku:properties.sku.name, rbac:properties.enableRbacAuthorization, retencion:properties.softDeleteRetentionInDays, uri:properties.vaultUri}"
+```
+
+```text
+{ "region": "centralus", "sku": "Standard", "rbac": true, "retencion": 7,
+  "uri": "https://kv-fincore-js01.vault.azure.net/" }
+```
+
+📸 `capturas/11-keyvault-revisar.png`, `capturas/12-keyvault-creado.png`
+
+### 5.2 Darse permiso para manejar secretos (RBAC)
+
+Con RBAC **nadie** puede leer ni escribir secretos sin un rol explícito, ni siquiera quien creó el almacén (ser
+*Propietario* de la suscripción permite administrar el recurso, no leer su contenido).
+
+Key Vault → **Control de acceso (IAM)** → **+ Agregar** → **Agregar asignación de roles**:
+
+- Rol: **Agente de secretos de Key Vault** (*Key Vault Secrets Officer*): crear, leer y borrar secretos.
+  No "Administrador de Key Vault": daría más de lo necesario (**mínimo privilegio**).
+- Miembro: la cuenta propia (usuario).
+- El permiso tarda de 1 a 5 minutos en activarse.
+
+```powershell
+az role assignment list --scope (az keyvault show -n kv-fincore-js01 --query id -o tsv) --query "[].{rol:roleDefinitionName, tipo:principalType}" -o table
+```
+
+```text
+Rol                        Tipo
+-------------------------  ------
+Key Vault Secrets Officer  User
+```
+
+📸 `capturas/13-rol-agente-secretos.png`
+
+### 5.3 Primer secreto: la contraseña de `auth_user`
+
+Key Vault → **Objetos → Secretos** → **+ Generar o importar** → Manual, nombre **`auth-db-password`**, valor = la
+contraseña puesta con `\password auth_user`. El nombre coincide con `docs/despliegue-azure.md`; `auth-service` lo recibirá
+como `AUTH_DB_PASSWORD` (el `${AUTH_DB_PASSWORD}` de `application.properties`).
+
+Comprobación (lista solo **nombres**, nunca valores):
+
+```powershell
+az keyvault secret list --vault-name kv-fincore-js01 --query "[].{nombre:name, habilitado:attributes.enabled}" -o table
+```
+
+```text
+Nombre            Habilitado
+----------------  ------------
+auth-db-password  True
+```
+
+📸 `capturas/14-secreto-auth-db.png`
+
+### 5.4 Segundo secreto: la clave de firma JWT
+
+`auth-service` firma los tokens con una clave privada RSA. Con el perfil `dev` se genera sola; en Azure, si falta
+`FINCORE_JWT_CLAVE_PRIVADA`, el servicio **no arranca** (`JwtConfig.java`), para que todas las réplicas firmen igual.
+
+Se hace con la terminal porque la clave tiene varias líneas (el campo del portal las une y la estropea):
+
+```powershell
+cd $env:TEMP                                   # fuera del proyecto: el archivo nunca queda cerca de Git
+& "C:\Program Files\Git\usr\bin\openssl.exe" genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-privada.pem
+az keyvault secret set --vault-name kv-fincore-js01 --name jwt-clave-privada --file jwt-privada.pem --query "{nombre:name, habilitado:attributes.enabled}" -o table
+Remove-Item jwt-privada.pem                    # un secreto vive en UN solo lugar seguro: Key Vault
+cd C:\Users\ADMIN\proyectos\fincore
+```
+
+Comprobación sin mostrar la clave: el secreto empieza por `-----BEGIN PRIVATE KEY-----` (formato PKCS#8) y tiene 28
+líneas; el archivo `.pem` ya no existe en el disco.
+
+```text
+Nombre             Habilitado
+-----------------  ------------
+auth-db-password   True
+jwt-clave-privada  True
+```
+
+📸 `capturas/15-secretos-dos.png`
+
+### 5.5 Identidad administrada `id-fincore` (entrar sin contraseñas)
+
+Problema: la aplicación necesita leer Key Vault y descargar de ACR; si usara una contraseña para eso, ¿dónde se
+guardaría? Una **identidad administrada** es un "carné" que Azure reconoce sin contraseña alguna; solo se decide qué
+puede hacer.
+
+*Identidades administradas* → **+ Crear** → `id-fincore`, Central US. Luego dos asignaciones de rol (IAM de cada recurso →
+miembro: *Identidad administrada asignada por el usuario* → `id-fincore`):
+
+| Recurso | Rol | Qué permite |
+|---------|-----|-------------|
+| `kv-fincore-js01` | **Usuario de secretos de Key Vault** | Solo **leer** secretos (el usuario humano tiene *Agente*: crear y borrar) |
+| `acrfincorejs01` | **AcrPull** | Solo **descargar** imágenes |
+
+```powershell
+$p = az identity show -g rg-fincore-dev -n id-fincore --query principalId -o tsv
+az role assignment list --assignee $p --all --query "[].[roleDefinitionName, scope]" -o tsv
+```
+
+```text
+Key Vault Secrets User       .../vaults/kv-fincore-js01
+AcrPull                      .../registries/acrfincorejs01
+```
+
+Resultado (lo que se revisa en una auditoría): la persona administra secretos; la aplicación solo lee secretos y
+descarga imágenes; no hay contraseñas en el código.
+
+📸 `capturas/16-identidad-creada.png`, `capturas/17-identidad-roles.png`
+
+---
+
+## Etapa 6. Container Apps: FinCore corriendo en Azure
+
+**Costo:** plan de consumo con cuota gratuita mensual; Log Analytics con 5 GB gratis al mes.
+
+### 6.1 Proveedores de recursos
+
+La suscripción no tenía habilitados `Microsoft.App` ni `Microsoft.OperationalInsights` (`NotRegistered`). Se registraron en
+*Suscripción → Proveedores de recursos → Registrar* (una sola vez por suscripción, gratis).
+
+📸 `capturas/18-proveedores-registrados.png`
+
+### 6.2 Crear `auth-service` y su entorno (desde el portal)
+
+*Aplicaciones de contenedor* → **+ Crear**:
+
+| Pestaña | Ajuste | Valor y por qué |
+|---------|--------|-----------------|
+| Básico | Entorno | **Nuevo `cae-fincore`** (Central US): la red privada común de las apps, como la red de Docker Compose |
+| Entorno → Perfiles | Perfil | Solo **Consumption** (viene fijo). No agregar perfiles dedicados: cobran por hora |
+| Entorno → Supervisión | Registros | **Análisis de registros de Azure** → nuevo `log-fincore` (la opción "Azure Monitor" no guarda nada sin un paso extra) |
+| Entorno → Redes | Red | Acceso público habilitado, sin red virtual propia |
+| Contenedor | Imagen | `acrfincorejs01.azurecr.io/auth-service:v1`, 0,5 CPU / 1 Gi |
+| Contenedor | Autenticación del registro | **Identidad asignada por el sistema (entorno)** con rol *Extracción de ACR* (AcrPull). El asistente no deja elegir `id-fincore` porque la app aún no existe; `id-fincore` se conecta después para Key Vault |
+| Contenedor | Variables | `SPRING_DATASOURCE_URL=jdbc:postgresql://pg-fincore-js01.postgres.database.azure.com:5432/auth_db?sslmode=require`, `EUREKA_CLIENT_ENABLED=false`, `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70`. Sin perfil `dev` |
+| Entrada | Tráfico | **Limitado al entorno** (no visible desde Internet), HTTP, puerto **8081** |
+
+📸 `capturas/19-auth-service-revisar.png`
+
+### 6.3 Diagnóstico guiado por los registros (tres errores, uno detrás de otro)
+
+Cada arreglo hizo aparecer el siguiente error: eso es avanzar. Los registros se leen en *Supervisión → Secuencia de
+registro* (Histórico + Aplicación) o con una consulta a Log Analytics:
+
+```powershell
+$ws = az monitor log-analytics workspace show -g rg-fincore-dev -n log-fincore --query customerId -o tsv
+az monitor log-analytics query -w $ws --analytics-query "ContainerAppConsoleLogs_CL | where ContainerAppName_s == 'auth-service' | where Log_s has 'Caused by' | take 20"
+```
+
+En un *stack trace* se busca la **última** línea `Caused by:`: es la causa raíz.
+
+| # | Causa raíz en el registro | Qué significaba | Arreglo |
+|---|---------------------------|-----------------|---------|
+| 1 | `PSQLException: FATAL: password authentication failed for user "auth_user"` | Llegó a la base (red, firewall, SSL y URL bien) pero sin contraseña | Conectar Key Vault (6.4) |
+| 2 | `PSQLException: ERROR: permission denied for schema public` | La contraseña de Key Vault ya funcionaba; Flyway no podía crear tablas: en Azure el esquema `public` de una base nueva no queda a nombre del dueño de la base | `GRANT ALL ON SCHEMA public TO auth_user;` conectado a `auth_db` (6.5) |
+| 3 | Ningún error nuevo, pero tampoco arranque | Con **mínimo 0 réplicas**, "Reiniciar" no enciende nada: la app solo despierta con una petición, y nadie le hablaba | Escala: mínimo **1**, máximo **2** (6.6) |
+
+📸 `capturas/20-auth-service-error.png`
+
+### 6.4 Secretos como referencias a Key Vault
+
+1. *auth-service → Seguridad → Identidad → Asignada por el usuario → + Agregar* → `id-fincore`.
+2. *Seguridad → Secretos → + Agregar*, tipo **Referencia de Key Vault**, identidad `id-fincore`:
+   - `db-password` → `https://kv-fincore-js01.vault.azure.net/secrets/auth-db-password`
+   - `jwt` → `https://kv-fincore-js01.vault.azure.net/secrets/jwt-clave-privada`
+
+   Sin versión en la URL: siempre la más reciente. La app guarda un **enlace**, no una copia.
+3. *Revisiones y réplicas → + Crear nueva revisión* → contenedor → variables con origen **Referencia a un secreto**:
+   `AUTH_DB_PASSWORD ← db-password` y `FINCORE_JWT_CLAVE_PRIVADA ← jwt`. Cambiar secretos no crea revisión; cambiar el
+   contenedor sí.
+
+En el registro del sistema: `Sync with secrets from Azure Key Vault was successful for container app auth-service`.
+
+📸 `capturas/21-auth-service-identidad.png`, `capturas/22-auth-service-secretos.png`, `capturas/23-auth-service-variables.png`
+
+### 6.5 Permiso sobre el esquema `public`
+
+```powershell
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" "host=pg-fincore-js01.postgres.database.azure.com port=5432 dbname=auth_db user=fincoreadmin sslmode=require"
+```
+
+```sql
+\dn+ public                             -- antes: auth_user no aparece en los privilegios
+GRANT ALL ON SCHEMA public TO auth_user;
+\dn+ public                             -- después: auth_user=UC/... (U = usar, C = crear tablas)
+```
+
+En local no pasaba porque el contenedor `postgres` usa un superusuario. En Azure el administrador no es superusuario.
+
+📸 `capturas/24-permiso-schema-public.png`
+
+### 6.6 Escala y resultado
+
+Escala: mínimo 1 (para poder probar), máximo 2 (tope de gasto). **Pendiente:** volver a mínimo 0 al terminar las pruebas.
+
+```text
+auth-service--0000002   Healthy   Running   réplicas: 1   tráfico: 100 %
+DbMigrate   : Migrating schema "public" to version "1 - crear tablas auth"
+DbMigrate   : Successfully applied 1 migration to schema "public"
+TomcatWebServer : Tomcat started on port 8081 (http)
+```
+
+Flyway creó las tablas solo, como en local. Aviso no bloqueante: `Failed to publish metrics to OTLP receiver
+(url=http://localhost:4318/v1/metrics)`; aún no hay colector de métricas (se configura en la etapa de observabilidad).
+
+📸 `capturas/25-auth-service-escala.png`
+
+### 6.7 Crear `api-gateway` (la única puerta pública)
+
+Igual que `auth-service`, en el entorno existente `cae-fincore`. Ojo: en *+ Crear* elegir **Aplicación de contenedor**, no
+*Trabajo* (un trabajo se ejecuta y termina; una API escucha siempre).
+
+| Ajuste | Valor |
+|--------|-------|
+| Imagen | `acrfincorejs01.azurecr.io/api-gateway:v1`, 0,5 CPU / 1 Gi |
+| Variables | `EUREKA_CLIENT_ENABLED=false`, `FINCORE_SEGURIDAD_JWKS_URI=http://auth-service/auth/.well-known/jwks.json`, `SPRING_APPLICATION_JSON={"spring.cloud.discovery.client.simple.instances.auth-service[0].uri":"http://auth-service"}` (el directorio que reemplaza a Eureka), `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70` |
+| Entrada | **Aceptando tráfico desde cualquier lugar**, HTTP, conexiones no seguras **no permitidas** (solo HTTPS), puerto **8080** |
+| Escala | mínimo 1, máximo 2 |
+
+En la primera revisión, el resumen decía *Configuración de entrada: Deshabilitado*: se corrigió en la pestaña Entrada antes de crear.
+
+📸 `capturas/26-api-gateway-revisar.png`
+
+### 6.8 Prueba de punta a punta desde el PC
+
+```powershell
+$GW = "https://api-gateway.victoriousmeadow-9002704f.centralus.azurecontainerapps.io"
+Invoke-RestMethod "$GW/actuator/health"                       # 200 {"status":"UP"}
+Invoke-WebRequest "$GW/clientes" -UseBasicParsing             # 401: ruta privada sin token, la bloquea el gateway
+Invoke-WebRequest "$GW/auth/login" -Method Post -ContentType "application/json" `
+  -Body '{"username":"prueba","password":"no-existe"}' -UseBasicParsing   # 401 de auth-service
+```
+
+El último 401 trae `{"title":"Credenciales inválidas","detail":"Usuario o contraseña incorrectos"}`: lo escribe
+**auth-service** después de buscar el usuario en PostgreSQL. Recorrido comprobado:
+PC → Internet (HTTPS) → api-gateway (público) → red interna `cae-fincore` → auth-service (interno) → PostgreSQL.
+
+📸 `capturas/27-pruebas-desde-pc.png`
+
+### 6.9 Primer usuario real y login exitoso
+
+En Azure no existen los usuarios de prueba (solo se crean con el perfil `dev`, a propósito). Se crea uno real sin que la
+clave pase por ningún archivo ni historial:
+
+1. `.\scripts\generar-hash-bcrypt.ps1` pide la clave oculta e imprime solo su hash BCrypt (costo 12, como `auth-service`).
+2. En psql, conectado a `auth_db`:
+
+```sql
+INSERT INTO usuarios (id, username, password_hash, estado)
+VALUES (gen_random_uuid(), 'operador-azure', '<hash>', 'ACTIVO');
+INSERT INTO usuario_roles (usuario_id, rol_id)
+SELECT id, 2 FROM usuarios WHERE username = 'operador-azure' ON CONFLICT DO NOTHING;   -- 2 = OPERADOR
+```
+
+   Un segundo `INSERT` del mismo usuario falla con `duplicate key ... usuarios_username_key` (el `UNIQUE` de la migración
+   protege de duplicados); en ese caso se usa `UPDATE usuarios SET password_hash = ...`.
+3. Login desde el PC, con la clave leída de forma oculta:
+
+```powershell
+$clave = Read-Host "Clave" -AsSecureString
+$body = @{ username = 'operador-azure'; password = [Net.NetworkCredential]::new('', $clave).Password } | ConvertTo-Json
+$r = Invoke-RestMethod "$GW/auth/login" -Method Post -ContentType 'application/json' -Body $body
+$r.tokenType; $r.expiresAt        # Bearer / fecha de vencimiento
+```
+
+Un primer intento dio 401 porque la clave tecleada tenía un carácter de más (16 asteriscos frente a 15). `auth-service`
+bloquea al usuario tras 5 fallos seguidos; si pasa, en psql: `intentos_fallidos = 0, bloqueado_hasta = NULL`.
+
+Resultado: **`Bearer`**, con vencimiento. El token es un JWT firmado con la clave privada que vive en Key Vault.
+
+📸 `capturas/28-login-exitoso.png`
 
 ---
 
